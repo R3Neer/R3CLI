@@ -336,6 +336,21 @@ def check(root: Path) -> dict:
         for contract in ("internal static class ContentCapture", "internal readonly record struct CapturedTable", "internal readonly record struct CapturedTreeNode", "ImmutableArray<TreeNode> Children"):
             if contract not in model:
                 fail(model_path, f"missing construction contract: {contract}")
+    for name in ("Info", "Success", "Warning", "Failure", "Activity"):
+        path = docs / "presentation/components" / (name.lower() + ".md")
+        source = path.read_text(encoding="utf-8")
+        if f"public class {name}(IMessageBody body)" not in source or f"public sealed class {name}" in source:
+            fail(path, "ordinary message must remain inheritable and accept IMessageBody")
+        if f"public sealed class Colored{name}(string body)" not in source or f": {name}(new ColoredText(" not in source or "body ?? throw new ArgumentNullException(nameof(body))" not in source:
+            fail(path, "coloured subtype must accept only a string and inherit indicator colour")
+        if re.search(rf"Colored{name}\([^)]*(?:IMessageBody|ColoredText|colour|token)", source):
+            fail(path, "coloured subtype must not offer explicit body or colour overrides")
+    text_path = docs / "presentation/components/text.md"
+    text_source = text_path.read_text(encoding="utf-8")
+    if "public sealed class ColoredText : TextBase, IMessageBody" not in text_source or "ColoredText FromToken(object? value, string token)" not in text_source:
+        fail(text_path, "missing ColoredText body and explicit token contract")
+    if re.search(r"implicit\s+operator\s+ColoredText", text_source):
+        fail(text_path, "ColoredText requires explicit construction")
     return {"markdown": len(markdown), "components": len(components), "html_previews": len(previews), "captures": len(captures), "mermaid_diagrams": diagrams, "errors": errors}
 
 

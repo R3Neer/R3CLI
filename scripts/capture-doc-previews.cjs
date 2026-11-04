@@ -99,6 +99,38 @@ async function main() {
           });
           errors.push(...layoutErrors);
         }
+        if (['info', 'success', 'warning', 'failure', 'activity'].includes(slug)) {
+          const problems = await page.evaluate(() => {
+            const colour = node => getComputedStyle(node).color;
+            const body = kind => document.querySelector(`[data-message-case="${kind}"] [data-body]`);
+            const indicator = kind => document.querySelector(`[data-message-case="${kind}"] [data-indicator]`);
+            const issues = [];
+            const expected = document.createElement('span');
+            expected.style.color = 'var(--subtext-foreground)';
+            document.querySelector('.screen').append(expected);
+            if (colour(body('normal')) !== colour(document.querySelector('.screen'))) issues.push('Ordinary message body must use text foreground');
+            if (colour(body('colored')) !== colour(indicator('colored'))) issues.push('Coloured subtype must inherit indicator colour');
+            if (colour(body('custom')) !== 'rgb(232, 121, 249)') issues.push('Explicit RGB body colour was lost');
+            if (colour(indicator('custom')) !== colour(indicator('normal'))) issues.push('Custom body colour changed indicator');
+            if (colour(body('subtext')) !== colour(expected)) issues.push('Explicit Subtext body colour was lost');
+            expected.remove();
+            return issues;
+          });
+          errors.push(...problems);
+        }
+        if (slug === 'text') {
+          const valid = await page.evaluate(() => {
+            const screen = document.querySelector('.screen');
+            const colour = node => getComputedStyle(node).color;
+            const probe = document.createElement('span');
+            probe.style.color = 'var(--accent-foreground)'; screen.append(probe);
+            const ok = colour(screen.querySelector('[data-colour-case="fallback"]')) === colour(screen)
+              && colour(screen.querySelector('[data-colour-case="rgb"]')) === 'rgb(232, 121, 249)'
+              && colour(screen.querySelector('[data-colour-case="token"]')) === colour(probe);
+            probe.remove(); return ok;
+          });
+          if (!valid) errors.push('ColoredText fallback/RGB/token fixture is inconsistent');
+        }
         const initialPreset = await page.locator('.screen').getAttribute('data-preset');
         if (initialPreset !== 'catppuccin-mocha') errors.push('Initial fixture must use Catppuccin Mocha');
         if (slug === 'structure') {
@@ -114,7 +146,10 @@ async function main() {
               expected.style.backgroundColor = preset['reference-background'];
               document.body.append(expected);
               const a = getComputedStyle(screen), b = getComputedStyle(expected);
-              const matches = a.color === b.color && a.backgroundColor === b.backgroundColor;
+              const variants = [...screen.querySelectorAll('[data-colored-variant]')];
+              const coloursMatch = variants.length === 5 && variants.every(row =>
+                getComputedStyle(row.querySelector('[data-indicator]')).color === getComputedStyle(row.querySelector('[data-body]')).color);
+              const matches = a.color === b.color && a.backgroundColor === b.backgroundColor && coloursMatch;
               expected.remove();
               return matches;
             });

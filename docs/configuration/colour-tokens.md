@@ -41,7 +41,7 @@ The `[tokens]` table is a string-to-colour dictionary. A custom piece references
 - Custom names are allowed even when unused.
 - Configured values are validated at load time.
 - Referencing a missing custom token fails clearly before that presentation is emitted.
-- Standard calls such as `new Warning(...)` do not acquire per-instance token arguments.
+- Standard calls such as `new Warning(...)` do not acquire per-instance token arguments. Their IMessageBody overload accepts ColoredText.FromToken for explicit body colour. ColoredWarning and its siblings instead fix their body to the indicator token. ColoredText can also select a local RGB without adding a token; its contract belongs to [[docs/presentation/components/text|Text and ColoredText]].
 - Customization extends the vocabulary without changing the meaning of standard tokens.
 
 The spelling of the adapter authoring API belongs to [[docs/integration/adapter-boundaries|Adapter boundaries]]; a token dictionary does not itself define new rendering behavior.

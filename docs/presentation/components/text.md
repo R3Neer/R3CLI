@@ -2,14 +2,18 @@
 type: presentation-component
 ---
 
-# Text
+# Text and ColoredText
 
-Primary literal text captured from a value. Strings in visual-content positions normalize to Text through the input unions; string -> Text is the only implicit text-style conversion.
+Literal text captured from a value. Text uses the ordinary foreground. ColoredText selects an explicit RGB/token or inherits the enclosing message symbol colour, falling back to text.foreground outside that context. Strings in visual-content positions normalize to Text through the input unions; string -> Text is the only implicit text-style conversion.
 
 ## Usage
 
 ```csharp
-Output.Show("Project ready");
+Output.Show(
+    "Project ready",
+    new ColoredText("Inherited outside a message"),
+    new ColoredText("Custom highlight", "#E879F9"),
+    ColoredText.FromToken("Token highlight", "accent.foreground"));
 ```
 
 Constructing the description does not print. `Show` is the explicit output boundary; see [[docs/presentation/output/README|Output]].
@@ -24,11 +28,28 @@ public sealed class Text(object? value) : TextBase(value), IMessageBody
     public static implicit operator Text(string value);
     // OriginalValue, OriginalType and Value are inherited from TextBase.
 }
+
+public sealed class ColoredText : TextBase, IMessageBody
+{
+    public ColoredText(object? value, string? colour = null);
+    public static ColoredText FromToken(object? value, string token);
+    public string? Colour { get; }
+    public string? Token { get; }
+}
 ```
 
 ## Composition
 
-Inherits the non-instantiable TextBase foundation; see [[docs/presentation/composition|Composition]]. Can be placed in Line. Implements IMessageBody and can be a standard message body.
+Inherits the non-instantiable TextBase foundation; see [[docs/presentation/composition|Composition]]. Both types can be placed in Line and implement IMessageBody. ColoredText has no implicit string conversion.
+
+```mermaid
+classDiagram
+    TextBase <|-- Text
+    TextBase <|-- ColoredText
+    IMessageBody <|.. Text
+    IMessageBody <|.. ColoredText
+    IInlineContent <|-- IMessageBody
+```
 
 ## Behavior and validation
 
@@ -38,11 +59,24 @@ Use the shared value-to-text policy in [[docs/presentation/composition|Compositi
 
 The preview shows the semantic arrangement. Browser rendering is illustrative; it does not verify terminal cell measurement.
 
+### Colour selection
+
+| Choice | Effective foreground |
+|---|---|
+| Explicit colour | Supplied #RRGGBB |
+| FromToken | Resolved exact token name |
+| Neither, as a message body | Effective colour of that message's symbol |
+| Neither, elsewhere | text.foreground |
+
+Colour and Token are mutually exclusive get-only choices. The ordinary constructor sets no Token; FromToken sets no Colour. Null colour selects inheritance. Reject malformed RGB and null/empty token names at construction. Resolve token existence against output configuration before writing; an unknown name is an error. Capture content and colour choice, not theme RGB. Reusing a body in Info and Warning must not mutate it. Explicit colour changes only the body. colour = never suppresses all these colours; limited-colour outputs adapt through the backend. No colour-animation API is defined.
+
 ### Colour tokens
 
 | Part | Token |
 |---|---|
-| Content | `text.foreground` |
+| Text and standalone inherited ColoredText | `text.foreground` |
+| Message-inherited ColoredText | Owning message indicator token |
+| Explicit choice | Supplied RGB or exact standard/custom token |
 
 ### Layout
 
@@ -59,7 +93,11 @@ Shared wrapping, Unicode and control handling are defined in [[docs/presentation
 ### Preview source
 
 ```csharp
-Output.Show("Project ready");
+Output.Show(
+    "Project ready",
+    new ColoredText("Inherited outside a message"),
+    new ColoredText("Custom highlight", "#E879F9"),
+    ColoredText.FromToken("Token highlight", "accent.foreground"));
 ```
 
 ## Additional examples
@@ -70,4 +108,4 @@ var count = new Text(12);
 Output.Show(ready, count);
 ```
 
-OriginalValue retains 12 as an integer; Value is its captured display text. There is no implicit conversion from arbitrary object to Text.
+OriginalValue retains 12 as an integer; Value is its captured display text. There is no implicit conversion from arbitrary object to Text, nor from string to Subtext or ColoredText. Explicit RGB is a local code choice, not another theme token. Prefer tokens for colours that should follow configuration.

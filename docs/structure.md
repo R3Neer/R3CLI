@@ -84,6 +84,8 @@ static ViewHandle ShowPresentation(CliNode command, out ViewHandle metadata)
         new Section("Introduction",
             new Line("Primary text. ",
                 new Subtext("Additional details.")),
+            new ColoredText("Custom highlight", "#E879F9"),
+            ColoredText.FromToken("Token highlight", "accent.foreground"),
             new Title("Project report"),
             new Command("modpack project use demo"),
             new Line("Project: ", new Subtext("demo selected")),
@@ -91,10 +93,15 @@ static ViewHandle ShowPresentation(CliNode command, out ViewHandle metadata)
             new Separator(new Symbol("=-"))),
         new Section("Messages",
             new Info("Using the selected project."),
+            new ColoredInfo("Using the selected project."),
             new Success("Configuration saved."),
+            new ColoredSuccess("Configuration saved."),
             new Warning("Optional metadata is missing."),
+            new ColoredWarning("Optional metadata is missing."),
             new Failure("The operation could not complete."),
-            new Activity("Checking package metadata.")),
+            new ColoredFailure("The operation could not complete."),
+            new Activity("Checking package metadata."),
+            new ColoredActivity("Checking package metadata.")),
         new Section("Project",
             new Field("Project", "demo"),
             new Section("Content",
@@ -135,7 +142,7 @@ static void UpdateMetadata(ViewHandle metadata) =>
 public sealed record Category(string Name, int Count, Category[] Children);
 ```
 
-The code includes literal examples of Info, Success, Warning, Failure and static Activity rather than recolouring arbitrary strings. Title has its own colour. Separator patterns and tree branches use Subtext's token. The LiteralBlock is compact and separated from following content. The nested Section branch demonstrates `═`, `─`, then `-`.
+The code includes ordinary messages and all five Colored subtypes. Ordinary messages retain a Text body; coloured subtypes inherit their indicator colour. ColoredText also demonstrates explicit RGB and token choices without introducing standard tokens. Title has its own colour. Separator patterns and tree branches use Subtext's token. The LiteralBlock is compact and separated from following content. The nested Section branch demonstrates `═`, `─`, then `-`.
 
 Table places a default continuous Separator below the headers across the full table width, without changing structured data. Table takes columns first, requires at least one data row, centers headers and uses configured Auto cell alignment. The compact Table constructor maps header strings to positional Columns without changing Row or hiding unselected data. TabLeader targets a logical line-prefix width in terminal cells. Explicit Field leaders replace the default colon and gap; the same inline value can align a Line. The underscores/backslash pattern is literal Symbol content, not an escape language interpreted by R3CLI.
 

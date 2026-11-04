@@ -28,10 +28,12 @@ classDiagram
     class TextBase { <<abstract>> }
     IComponent <|.. TextBase
     TextBase <|-- Text
+    TextBase <|-- ColoredText
     TextBase <|-- Subtext
     TextBase <|-- Title
     TextBase <|-- Command
     IMessageBody <|.. Text
+    IMessageBody <|.. ColoredText
     IMessageBody <|.. Subtext
     IInlineContent <|.. Command
     class InlineInput { <<union>> }
@@ -59,10 +61,15 @@ classDiagram
     IComponent <|.. SymbolTextBase
     SymbolTextBase o-- IMessageBody
     SymbolTextBase <|-- Info
+    Info <|-- ColoredInfo
     SymbolTextBase <|-- Success
+    Success <|-- ColoredSuccess
     SymbolTextBase <|-- Warning
+    Warning <|-- ColoredWarning
     SymbolTextBase <|-- Failure
+    Failure <|-- ColoredFailure
     SymbolTextBase <|-- Activity
+    Activity <|-- ColoredActivity
     IComponent <|.. Field
     Field --> TabLeader : optional separator
     IComponent <|.. Section

@@ -98,7 +98,7 @@ Copy containers without deep-cloning their elements. OriginalValue, Row.Source a
 
 | Owner | Construction work |
 |---|---|
-| Text, Subtext, Field | Convert once, retain original value/type and validate the resulting text |
+| Text, Subtext, ColoredText, Field | Convert once, retain original value/type and validate the resulting text |
 | Line, Section, View | Normalize inputs and snapshot ordered child collections |
 | Row | Capture raw values/names, without assigning cell presentation |
 | Column | Retain selection, presentation callback and alignment preference |
@@ -131,7 +131,7 @@ Tree.From creates internal nodes from an existing nested source. Its required da
 
 Local constructors validate their values and component membership. Composition validates row/field selection, graph invariants and callback results. Token-name resolution against effective configuration belongs to preparation for output; scope/handle ownership belongs to placement. No terminal access is required to construct a valid description.
 
-Do not store resolved RGB, terminal width, wrapped lines, calculated Section depth, cursor positions or current temporal frames in these captures. Those belong to subsequent context, layout and session phases. Component state does not become a Spectre object at construction.
+Do not store resolved RGB, terminal width, wrapped lines, calculated Section depth, cursor positions or current temporal frames in these captures. Those belong to subsequent context, layout and session phases. ColoredText captures its content and RGB/token/inherited choice. Coloured message subtypes reuse their parent indicator token for their body. Resolution occurs per placement without mutating shared descriptions. Component state does not become a Spectre object at construction.
 
 ## Example
 

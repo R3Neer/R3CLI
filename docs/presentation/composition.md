@@ -44,13 +44,13 @@ Primary-constructor parameters are camelCase inputs, not automatically exposed p
 
 | Kind | Members |
 |---|---|
-| Text message bodies and inline pieces | Text, Subtext |
+| Text message bodies and inline pieces | Text, Subtext, ColoredText |
 | Other inline pieces | Command, Spinner, TabLeader, help syntax pieces |
 | Block-only descriptions | Title, Line, BlankLine, messages, Field, Section, Banner, LiteralBlock, Table, Tree, Diagnostic, Help, View, progress displays |
 | Argument values, not components | Symbol, Row, Column, TreeNode, TaskProgress, FrameSource |
 | Output services, not components | Output, OutputScope |
 
-BlankLine cannot be placed in Line. Line itself is not inline. A standard message accepts IMessageBody, not an arbitrary IComponent.
+BlankLine cannot be placed in Line. Line itself is not inline. A standard message accepts IMessageBody, not an arbitrary IComponent. The five sealed Colored message subtypes accept only a string and construct inherited-colour ColoredText; their ordinary parents are inheritable and preserve explicit body choices.
 
 ## Class diagram
 
@@ -60,10 +60,12 @@ classDiagram
     IInlineContent <|-- IMessageBody
     IComponent <|.. TextBase
     TextBase <|-- Text
+    TextBase <|-- ColoredText
     TextBase <|-- Subtext
     TextBase <|-- Title
     TextBase <|-- Command
     IMessageBody <|.. Text
+    IMessageBody <|.. ColoredText
     IMessageBody <|.. Subtext
     IInlineContent <|.. Command
     IInlineContent <|.. TabLeader
@@ -84,7 +86,7 @@ classDiagram
 
 Strings in visual-content positions normalize to Text. The C# 15 input unions accept either a string or the corresponding component interface; they are constructor arguments, not components or stored children. Normalize immediately and expose the existing component interfaces in properties. A null string, null component or default union is invalid. BlankLine cannot enter InlineInput, but is valid ComponentInput.
 
-Only string -> Text has a user-defined implicit conversion. Subtext always requires explicit construction. Structural strings such as headers, field names, codes and Symbol patterns retain their structural role. Input union conversion is separate from Text's implicit operator: it allows strings at interface-based composition boundaries.
+Only string -> Text has a user-defined implicit conversion. Subtext and ColoredText require explicit construction. Coloured message subtypes choose ColoredText locally in their string constructor without adding an implicit conversion. Structural strings such as headers, field names, codes and Symbol patterns retain their structural role. Input union conversion is separate from Text's implicit operator: it allows strings at interface-based composition boundaries.
 
 Variadic sequences use params IEnumerable<T>. Capture and validate each finite sequence once; do not retain a deferred query for rendering. Collection overloads accept existing IEnumerable<IComponent> or IEnumerable<IInlineContent> without caller-side wrapping. A typed empty collection selects the intended overload; a bare [] may require a target type. Empty Show/Update and Line/View construction retain their documented meanings. Mixing a sequence into a variadic list does not implicitly flatten it.
 

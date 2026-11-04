@@ -16,7 +16,7 @@ Define shared human-presentation behavior for logical line breaks, graphemes, te
 
 | Content | Explicit line breaks |
 |---|---|
-| Text, Subtext, LiteralBlock | Allowed |
+| Text, Subtext, ColoredText, LiteralBlock | Allowed |
 | Table cells | Allowed through supported inline content |
 | Line | Preserves ordered inline content, including permitted breaks |
 | Title, headers, labels, codes, Command, Field values | Rejected; one logical line |
@@ -28,7 +28,7 @@ Logical line breaks and physical wrapping are different. A single-line label may
 
 Reject malformed Unicode. Segment extended grapheme clusters and measure terminal cells, never UTF-16 length. Do not split graphemes or destroy legitimate emoji/joiner sequences.
 
-Text, Subtext and LiteralBlock never interpret embedded ANSI. Unsupported controls and bidi controls render as visible escapes, such as \\u001B. Admitted line breaks keep their layout function. LiteralBlock tabs expand to four-cell stops relative to its content origin; outside it a tab is visible as \\t. Structural single-line fields and Symbol reject controls. There is no raw-terminal escape hatch.
+Text, Subtext, ColoredText and LiteralBlock never interpret embedded ANSI. Unsupported controls and bidi controls render as visible escapes, such as \\u001B. Admitted line breaks keep their layout function. LiteralBlock tabs expand to four-cell stops relative to its content origin; outside it a tab is visible as \\t. Structural single-line fields and Symbol reject controls. There is no raw-terminal escape hatch.
 
 Cell width depends on a supported terminal profile, and valid Unicode is not a guarantee that every font draws connected or identically sized glyphs. Real-terminal verification is required at implementation time.
 
@@ -60,7 +60,7 @@ Automatic outer spacing adds one empty line before and after a complete multilin
 | Complete block | Lower margin before following content |
 |---|---|
 | LiteralBlock, Table, Tree, Diagnostic, Banner, Section, whole progress group | One empty line |
-| Text, Subtext, Command, Line, Field, standard messages | None |
+| Text, Subtext, ColoredText, Command, Line, Field, ordinary/coloured messages | None |
 | Title, Separator | None independently; enclosing composition decides |
 | Tree nodes and individual stages | None inside the group |
 

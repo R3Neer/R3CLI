@@ -20,11 +20,11 @@ Presentation Components describe terminal output without printing during constru
 
 #### Text and composition
 
-[[docs/presentation/components/text|Text]] · [[docs/presentation/components/subtext|Subtext]] · [[docs/presentation/components/title|Title]] · [[docs/presentation/components/command|Command]] · [[docs/presentation/components/line|Line]] · [[docs/presentation/components/blank-line|BlankLine]] · [[docs/presentation/components/symbol|Symbol]] · [[docs/presentation/components/tab-leader|TabLeader]] · [[docs/presentation/components/separator|Separator]]
+[[docs/presentation/components/text|Text and ColoredText]] · [[docs/presentation/components/subtext|Subtext]] · [[docs/presentation/components/title|Title]] · [[docs/presentation/components/command|Command]] · [[docs/presentation/components/line|Line]] · [[docs/presentation/components/blank-line|BlankLine]] · [[docs/presentation/components/symbol|Symbol]] · [[docs/presentation/components/tab-leader|TabLeader]] · [[docs/presentation/components/separator|Separator]]
 
 #### Messages and organization
 
-[[docs/presentation/components/info|Info]] · [[docs/presentation/components/success|Success]] · [[docs/presentation/components/warning|Warning]] · [[docs/presentation/components/failure|Failure]] · [[docs/presentation/components/activity|Activity]] · [[docs/presentation/components/field|Field]] · [[docs/presentation/components/section|Section]] · [[docs/presentation/components/banner|Banner]] · [[docs/presentation/components/literal-block|LiteralBlock]]
+[[docs/presentation/components/info|Info and ColoredInfo]] · [[docs/presentation/components/success|Success and ColoredSuccess]] · [[docs/presentation/components/warning|Warning and ColoredWarning]] · [[docs/presentation/components/failure|Failure and ColoredFailure]] · [[docs/presentation/components/activity|Activity and ColoredActivity]] · [[docs/presentation/components/field|Field]] · [[docs/presentation/components/section|Section]] · [[docs/presentation/components/banner|Banner]] · [[docs/presentation/components/literal-block|LiteralBlock]]
 
 #### Data and explanation
 

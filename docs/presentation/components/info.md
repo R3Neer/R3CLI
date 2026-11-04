@@ -4,53 +4,75 @@ type: presentation-component
 
 # Info
 
-Info is a block message with a fixed indicator and an ordinary textual body.
+Info is a block message with a fixed indicator and a normal text body by default. ColoredInfo derives from Info and uses the indicator's semantic colour for its whole body.
 
 ## Usage
 
 ```csharp
-new Info("Using the selected project.").Show();
+Output.Show(
+    new Info("Using the selected project."),
+    new ColoredInfo("Using the selected project."),
+    new Info(new ColoredText("Custom body colour.", "#E879F9")),
+    new Info(new Subtext("Additional details.")));
 ```
 
-Constructing the description does not print. `Show` is the explicit output boundary; see [[docs/presentation/output/README|Output]].
+Construction does not print. [[docs/presentation/output/README|Output]] owns Show and output lifetime.
 
 ## API contract
 
-These are API extracts, not implementation bodies or a compiling source file. The primary constructor preserves the IMessageBody overload and its camelCase body parameter; the string overload delegates through Text. SymbolTextBase validates and retains Body as a get-only property.
+These are contract extracts, not implementation bodies or a compiling source file. The primary constructor preserves the IMessageBody overload and body named argument. The string overload constructs Text. Body remains the get-only property inherited from SymbolTextBase.
 
 ```csharp
-public sealed class Info(IMessageBody body) : SymbolTextBase(body)
+public class Info(IMessageBody body) : SymbolTextBase(body)
 {
     public Info(string body);
-    // Body is inherited from SymbolTextBase.
 }
+
+public sealed class ColoredInfo(string body)
+    : Info(new ColoredText(
+        body ?? throw new ArgumentNullException(nameof(body))));
 ```
+
+The ordinary class is inheritable so its coloured variant is a real subtype. ColoredInfo exposes only its string constructor: there is no colour, token or IMessageBody argument, and base constructors are not inherited. Its inherited Body is a ColoredText with no explicit colour/token. For a deliberately different colour, construct Info with an explicit ColoredText.
 
 ## Composition
 
-The concrete type supplies its normal and ASCII Symbol indicators. The string overload means a Text body; the IMessageBody overload preserves Text or Subtext. It is not inline and does not accept arbitrary nested components.
+Both classes use the same normal/ASCII Symbol and indicator token. The ordinary IMessageBody overload preserves Text, Subtext or ColoredText without recolouring explicit choices. ColoredInfo supplies a body that inherits the symbol's effective colour. Neither class is inline or accepts arbitrary nested components.
+
+```mermaid
+classDiagram
+    SymbolTextBase <|-- Info
+    Info <|-- ColoredInfo
+    SymbolTextBase o-- IMessageBody : Body
+    IMessageBody <|.. ColoredText
+    ColoredInfo ..> ColoredText : inherited colour
+```
 
 ## Behavior and validation
 
-Body must be non-null and obey its text contract. No per-instance indicator or colour selector. The message does not change exit status, throw an exception, execute recovery or infer task state.
+Body must be non-null and obey its text contract. Coloured variants reject null strings and reuse Text's conversion/Unicode/control/line behavior through ColoredText. No per-instance indicator selector is introduced. An explicit RGB/token on an ordinary message's ColoredText affects only its body, never its indicator. A reusable inherited-colour body resolves per placement; rendering does not mutate the description. See [[docs/presentation/components/text|Text and ColoredText]].
+
+The message does not change exit status, throw an exception, execute recovery or infer task state. Colour-disabled output suppresses the variant's colours and direct RGB overrides equally. Existing standard token meanings and message layout remain fixed.
 
 ## Presentation
 
-The preview shows the semantic arrangement. Browser rendering is illustrative; it does not verify terminal cell measurement.
+The preview compares the normal message, its coloured subtype, a custom body colour and a secondary body. Browser fixtures illustrate the contract without executing R3CLI.
 
 ### Colour tokens
 
-| Part | Token |
+| Part | Token or colour |
 |---|---|
-| Indicator | `accent.foreground` |
-| Normal body | `text.foreground` |
+| Indicator in either type | `accent.foreground` |
+| Ordinary string/Text body | `text.foreground` |
+| ColoredInfo body or inherited ColoredText body | `accent.foreground` |
 | Explicit Subtext body | `subtext.foreground` |
+| Explicit ColoredText RGB/token | Its supplied colour/token; indicator unchanged |
 
 ### Layout
 
-Messages may form compact consecutive lists and request no lower gap. Wrapped continuations align under the body where width permits.
+Messages form compact consecutive lists without a lower gap. Wrapped continuations align under the body where width permits. Coloured variants add no separators, margins, symbols or animation.
 
-Shared wrapping, Unicode and control handling are defined in [[docs/presentation/text-and-layout|Text and layout]]. Automatic margins collapse by maximum; explicit [[docs/presentation/components/blank-line|BlankLine]] remains additional content.
+Shared wrapping, Unicode/control handling and collapsed margins are defined in [[docs/presentation/text-and-layout|Text and layout]]. BlankLine is additional block content.
 
 ## Preview
 
@@ -61,5 +83,9 @@ Shared wrapping, Unicode and control handling are defined in [[docs/presentation
 ### Preview source
 
 ```csharp
-new Info("Using the selected project.").Show();
+Output.Show(
+    new Info("Using the selected project."),
+    new ColoredInfo("Using the selected project."),
+    new Info(new ColoredText("Custom body colour.", "#E879F9")),
+    new Info(new Subtext("Additional details.")));
 ```
