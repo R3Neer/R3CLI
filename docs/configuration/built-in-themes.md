@@ -197,6 +197,12 @@ The queried value is the terminal's current default background RGB. For an opaqu
 
 Only query through an output session/host that can coordinate terminal input and consume the response without stealing keystrokes or pipeline stdin. Use bounded waiting and cache the result for the session. Do not query redirected output, structured streams, or colour-disabled presentation. If safe querying is unavailable, use the fallback. Capability detection, timeouts and response handling require real-terminal tests during implementation.
 
+## Supplying a terminal background
+
+A host that already knows the effective RGB reported by its terminal can supply it with `configuration.WithTerminalBackground("#1E1E2E")` when it opens an output scope. A null value means the background is unavailable. An explicit theme and individual token overrides take precedence. The returned configuration can be used without changing the original configuration.
+
+`Output.Use` and the stdio bridge assume no exclusive access to terminal input and send no background query. Without background evidence, automatic selection uses the neutral fallback. An explicitly configured theme works independently of background detection.
+
 ## Validation
 
 - Every preset supplies exactly the eight standard tokens and one valid reference RGB.

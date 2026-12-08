@@ -72,6 +72,23 @@ public sealed class OutputConfiguration
         return new OutputConfiguration(preferences, theme);
     }
 
+    /// <summary>
+    /// Selects the automatic theme from a terminal background already known to the host.
+    /// </summary>
+    /// <param name="background">The terminal's default RGB in #RRGGBB form, or null when unavailable.</param>
+    /// <exception cref="ArgumentException">The supplied background is not a valid RGB colour.</exception>
+    public OutputConfiguration WithTerminalBackground(string? background)
+    {
+        if (background is not null && !BuiltInThemes.IsRgb(background))
+            throw new ArgumentException("Expected a terminal background in #RRGGBB form.", nameof(background));
+
+        if (_preferences.ThemeIsExplicit)
+            return this;
+
+        var selected = BuiltInThemes.Select(background);
+        return ReferenceEquals(_theme, selected) ? this : new OutputConfiguration(_preferences, selected);
+    }
+
     internal string Colour => _preferences.Colour;
     internal string Characters => _preferences.Characters;
     internal string Motion => _preferences.Motion;
@@ -103,15 +120,6 @@ public sealed class OutputConfiguration
         TableColumnCategory.Mixed => _preferences.CellAlignment.Mixed,
         _ => throw new ArgumentOutOfRangeException(nameof(category))
     };
-
-    internal OutputConfiguration ResolveTheme(string? terminalBackground)
-    {
-        if (_preferences.ThemeIsExplicit)
-            return this;
-
-        var selected = BuiltInThemes.Select(terminalBackground);
-        return ReferenceEquals(_theme, selected) ? this : new OutputConfiguration(_preferences, selected);
-    }
 
     private sealed class Preferences
     {

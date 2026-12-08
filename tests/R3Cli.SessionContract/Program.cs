@@ -1,4 +1,5 @@
 using R3Cli;
+using System.Text.RegularExpressions;
 
 (string Name, Action Run)[] cases =
 [
@@ -10,6 +11,9 @@ using R3Cli;
     ("Nested scopes and handle ownership", NestedScopesAndHandleOwnership),
     ("Concurrent placement has one winner", ConcurrentPlacementHasOneWinner),
     ("A failed write leaves the View available", FailedWriteLeavesViewAvailable),
+    ("Theme selection from the host background", ThemeMatchesHostBackground),
+    ("Neutral theme for missing or unsuitable background", NeutralThemeForUnavailableOrUnsuitableBackground),
+    ("Explicit theme, token override and invalid RGB", ExplicitThemeAndTokenOverrideTakePrecedence),
 ];
 
 var failures = 0;
@@ -282,6 +286,93 @@ static void FailedWriteLeavesViewAvailable()
     view.Show();
     Contains(writer.ToString(), "Place after I/O failure");
 }
+
+static void ThemeMatchesHostBackground()
+{
+    var defaults = LoadThemeConfig();
+
+    var mocha = defaults.WithTerminalBackground("#1E1E2E");
+    var latte = defaults.WithTerminalBackground("#eff1f5");
+    var dark = RenderThemeSample(mocha);
+    var light = RenderThemeSample(latte);
+
+    Check(HasRgb(dark, 38, "205;214;244"), "Mocha body must use #CDD6F4.");
+    Check(HasRgb(dark, 48, "49;50;68"), "Mocha local block must use #313244.");
+    Check(HasRgb(light, 38, "76;79;105"), "Latte body must use #4C4F69.");
+    Check(HasRgb(light, 48, "230;233;239"), "Latte local block must use #E6E9EF.");
+    Check(!HasRgb(dark, 48, "30;30;46"), "Selected reference RGB is not a general background fill.");
+    Check(!HasRgb(light, 48, "239;241;245"), "Selected reference RGB is not a general background fill.");
+}
+
+static void NeutralThemeForUnavailableOrUnsuitableBackground()
+{
+    var defaults = LoadThemeConfig();
+    var mocha = defaults.WithTerminalBackground("#1e1e2e");
+    var unanswered = RenderThemeSample(mocha.WithTerminalBackground(null));
+    var unsuitable = RenderThemeSample(mocha.WithTerminalBackground("#777777"));
+
+    foreach (var sample in new[] { unanswered, unsuitable, RenderThemeSample(defaults) })
+    {
+        Contains(sample, "Message sample");
+        Contains(sample, "Local block");
+        Check(!Regex.IsMatch(sample, @"\x1b\[(?:[0-9]+;)*(?:38|48);"),
+              "The neutral theme must preserve the terminal foreground and background.");
+    }
+    Check(HasRgb(RenderThemeSample(mocha), 38, "205;214;244"),
+          "Deriving the neutral configurations must not mutate the configured dark background.");
+}
+
+static void ExplicitThemeAndTokenOverrideTakePrecedence()
+{
+    var configuration = LoadThemeConfig(
+        """
+        theme = "catppuccin-latte"
+
+        [tokens]
+        "warning.symbol.foreground" = "#123456"
+        """);
+    var withBackground = configuration.WithTerminalBackground("#1e1e2e");
+    var baseline = RenderThemeSample(withBackground);
+
+    Check(HasRgb(baseline, 38, "76;79;105"), "The explicit Latte theme must win over the dark host background.");
+    Check(HasRgb(baseline, 38, "18;52;86"), "The user warning token must override the selected preset.");
+    Check(!HasRgb(baseline, 38, "153;98;20"), "The overridden preset warning token must not appear.");
+    foreach (var invalid in new[] { "#123", "#12GG56", "not a colour" })
+        Reject(() => withBackground.WithTerminalBackground(invalid), $"Accepted malformed RGB '{invalid}'.");
+    Check(RenderThemeSample(withBackground) == baseline, "Rejecting RGB must preserve the existing configuration.");
+
+    var automatic = LoadThemeConfig().WithTerminalBackground("#eff1f5");
+    Reject(() => automatic.WithTerminalBackground("#xyzxyz"), "Automatic configuration accepted malformed RGB.");
+    Check(HasRgb(RenderThemeSample(automatic), 38, "76;79;105"),
+          "Rejecting RGB must preserve the existing automatically selected theme.");
+}
+
+static OutputConfiguration LoadThemeConfig(string extraSettings = "")
+{
+    var directory = Directory.CreateTempSubdirectory("r3cli theme settings ");
+    var path = Path.Combine(directory.FullName, "appearance settings.toml");
+    try
+    {
+        File.WriteAllText(path, "[output]\ncolour = \"always\"\n" + extraSettings);
+        return OutputConfiguration.Load(path);
+    }
+    finally
+    {
+        File.Delete(path);
+        directory.Delete();
+    }
+}
+
+static string RenderThemeSample(OutputConfiguration configuration)
+{
+    using var writer = new StringWriter();
+    using (Output.Use(writer, configuration))
+        Output.Show(new IComponent[] { new Warning("Message sample"), new LiteralBlock("Local block") });
+    return writer.ToString();
+}
+
+static bool HasRgb(string sample, int plane, string channels) =>
+    Regex.IsMatch(sample, $@"\x1b\[(?:[0-9]+;)*{plane};2;{channels}(?:;[0-9]+)*m");
 
 static void Check(bool success, string message)
 {
