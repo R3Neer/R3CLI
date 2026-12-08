@@ -54,6 +54,35 @@ internal sealed class MountedViews(OutputSession owner) : IDisposable
             : throw new InvalidOperationException("The view was removed.");
     }
 
+    internal ComponentDescription[] SnapshotRegion(IReadOnlyCollection<ViewHandle> regionRoots,
+        Func<ViewHandle, ComponentDescription, bool, ComponentDescription>? project = null) =>
+        SnapshotRegion(regionRoots, change: null, project);
+
+    private ComponentDescription[] SnapshotRegion(IReadOnlyCollection<ViewHandle> regionRoots, PlacementChange? change,
+        Func<ViewHandle, ComponentDescription, bool, ComponentDescription>? project)
+    {
+        ArgumentNullException.ThrowIfNull(regionRoots);
+
+        var visited = new HashSet<ViewHandle>(ReferenceEqualityComparer.Instance);
+        var result = new List<ComponentDescription>();
+        foreach (var handle in regionRoots)
+        {
+            var root = change?.StagedRoot(handle) ?? GetMountedView(handle);
+            if (root.Parent is not null || !visited.Add(handle))
+                throw new ArgumentException("Expected distinct handles of mounted roots.", nameof(regionRoots));
+
+            if (change?.Excludes(root) == true)
+                continue;
+
+            Projection? projection = project is not null
+                ? new Projection(root.Handle, root.Handle.State == ViewState.Active, project)
+                : null;
+            result.AddRange(Describe(change?.ItemsFor(root) ?? root.Items, change, projection));
+        }
+
+        return [.. result];
+    }
+
     public void Dispose()
     {
         foreach (var view in _mounted.Values)
@@ -245,23 +274,27 @@ internal sealed class MountedViews(OutputSession owner) : IDisposable
         return retained.ToImmutable();
     }
 
-    private static IEnumerable<ComponentDescription> Describe(ImmutableArray<ViewItem> items, PlacementChange? change = null)
+    private static IEnumerable<ComponentDescription> Describe(ImmutableArray<ViewItem> items,
+        PlacementChange? change = null, Projection? projection = null)
     {
         foreach (var item in items)
         {
             switch (item)
             {
                 case ViewItem.Component component:
-                    yield return component.Description;
+                    yield return projection is { } current
+                        ? current.Apply(current.Handle, component.Description, current.Active)
+                        : component.Description;
                     break;
                 case ViewItem.ChildView child:
                     if (change?.Excludes(child.View) == true)
                         break;
                     var childItems = change?.ItemsFor(child.View) ?? child.View.Items;
-                    yield return Description.Create("view", ("children", DescribeChildren(childItems, change)));
+                    yield return Description.Create("view",
+                        ("children", DescribeChildren(childItems, change, projection?.For(child.View))));
                     break;
                 case ViewItem.Container container:
-                    var fields = container.Shell.Fields.Fields.SetItem(container.ChildField, DescribeChildren(container.Items, change));
+                    var fields = container.Shell.Fields.Fields.SetItem(container.ChildField, DescribeChildren(container.Items, change, projection));
                     yield return container.Shell with { Fields = new PortableValue.Record(fields) };
                     break;
                 default:
@@ -270,8 +303,16 @@ internal sealed class MountedViews(OutputSession owner) : IDisposable
         }
     }
 
-    private static PortableValue.Sequence DescribeChildren(ImmutableArray<ViewItem> items, PlacementChange? change) =>
-        new([.. Describe(items, change).Select(item => (PortableValue)Description.AsRecord(item))]);
+    private static PortableValue.Sequence DescribeChildren(ImmutableArray<ViewItem> items, PlacementChange? change,
+        Projection? projection) =>
+        new([.. Describe(items, change, projection).Select(item => (PortableValue)Description.AsRecord(item))]);
+
+    private readonly record struct Projection(
+        ViewHandle Handle, bool Active, Func<ViewHandle, ComponentDescription, bool, ComponentDescription> Apply)
+    {
+        internal Projection For(MountedView view) =>
+            new(view.Handle, Active && view.Handle.State == ViewState.Active, Apply);
+    }
 
     internal enum PlacementOperation { Show, Update, Remove }
 
@@ -295,26 +336,15 @@ internal sealed class MountedViews(OutputSession owner) : IDisposable
 
         internal ComponentDescription[] Snapshot { get; } = snapshot;
 
-        internal ComponentDescription[] SnapshotRegion(IReadOnlyCollection<ViewHandle> regionRoots)
+        internal ComponentDescription[] SnapshotRegion(IReadOnlyCollection<ViewHandle> regionRoots,
+            Func<ViewHandle, ComponentDescription, bool, ComponentDescription>? project = null)
         {
             CheckPending();
-            ArgumentNullException.ThrowIfNull(regionRoots);
-
-            var visited = new HashSet<ViewHandle>(ReferenceEqualityComparer.Instance);
-            var result = new List<ComponentDescription>();
-            foreach (var handle in regionRoots)
-            {
-                var root = operation == PlacementOperation.Show && handle == Handle
-                    ? target : views.GetMountedView(handle);
-                if (root.Parent is not null || !visited.Add(handle))
-                    throw new ArgumentException("Expected distinct handles of mounted roots.", nameof(regionRoots));
-
-                if (!Excludes(root))
-                    result.AddRange(Describe(ItemsFor(root), this));
-            }
-
-            return [.. result];
+            return views.SnapshotRegion(regionRoots, this, project);
         }
+
+        internal MountedView? StagedRoot(ViewHandle handle) =>
+            operation == PlacementOperation.Show && handle == Handle ? target : null;
 
         internal bool Excludes(MountedView view) => operation == PlacementOperation.Remove && view == target;
 

@@ -483,7 +483,7 @@ def _capture_conpty(
         console.cancel_io()
 
 
-CONPTY_REPAINT_DRIVER = r"""
+CONPTY_SCREEN_HELPERS = r"""
 import ctypes
 from ctypes import wintypes
 import json
@@ -511,8 +511,6 @@ def visible_rows(kernel, handle):
     return rows
 
 
-folder = Path(sys.argv[1])
-command = sys.argv[3:]
 kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 kernel.CreateFileW.argtypes = [
     wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
@@ -528,7 +526,11 @@ kernel.CloseHandle.argtypes = [wintypes.HANDLE]
 screen = kernel.CreateFileW("CONOUT$", 0xC0000000, 3, None, 3, 0, None)
 if screen in (None, ctypes.c_void_p(-1).value):
     raise ctypes.WinError(ctypes.get_last_error())
+"""
 
+CONPTY_REPAINT_DRIVER = CONPTY_SCREEN_HELPERS + r"""
+folder = Path(sys.argv[1])
+command = sys.argv[3:]
 snapshots = {}
 handles = {}
 try:
@@ -658,6 +660,99 @@ def _invalid_loading_reports():
             _spinner_line("Invalid interval", _loading_spinner(["-", "+"], "timed", intervalMs=0)),
             False,
         ),
+    ]
+
+
+CONPTY_MOTION_DRIVER = CONPTY_SCREEN_HELPERS + r"""
+
+import time
+
+
+def observe(milliseconds):
+    deadline = time.monotonic() + milliseconds / 1000
+    snapshots = []
+    while True:
+        rows = visible_rows(kernel, screen)
+        if not snapshots or rows != snapshots[-1]:
+            snapshots.append(rows)
+        if time.monotonic() >= deadline:
+            return snapshots
+        time.sleep(0.02)
+
+
+folder = Path(sys.argv[1])
+command = sys.argv[3:]
+plan = json.loads((folder / "observation plan.json").read_text(encoding="utf-8"))
+observations = {}
+handles = {}
+try:
+    with (folder / "protocol.ndjson").open("wb") as responses:
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as bridge:
+            try:
+                for line in (folder / "requests.ndjson").read_bytes().splitlines():
+                    request = json.loads(line)
+                    identifier = str(request["id"])
+                    if "handle" in request:
+                        request["handle"] = handles[request["handle"]]
+                    bridge.stdin.write(json.dumps(request).encode("utf-8") + b"\n")
+                    bridge.stdin.flush()
+                    frame = bridge.stdout.readline()
+                    if not frame:
+                        raise AssertionError(f"Missing reply to request {identifier}")
+                    responses.write(frame)
+                    responses.flush()
+                    reply = json.loads(frame)
+                    if reply.get("ok") and request["op"] == "show":
+                        handles[f"root-{len(handles) + 1}"] = reply["handle"]
+                    if identifier in plan:
+                        settings = plan[identifier]
+                        result = {"after": visible_rows(kernel, screen)}
+                        result["samples"] = observe(settings["milliseconds"])
+                        if settings.get("external"):
+                            # Write just after a visible change, leaving nearly one full
+                            # interval before the next timer boundary.
+                            baseline = visible_rows(kernel, screen)
+                            deadline = time.monotonic() + 0.6
+                            while visible_rows(kernel, screen) == baseline and time.monotonic() < deadline:
+                                time.sleep(0.01)
+                            print("External tick marker", flush=True)
+                            result["external"] = visible_rows(kernel, screen)
+                            result["afterExternal"] = observe(360)
+                        observations[identifier] = result
+                bridge.stdin.close()
+                exit_code = bridge.wait(timeout=15)
+                (folder / "observations.json").write_text(json.dumps(observations), encoding="utf-8")
+                raise SystemExit(exit_code)
+            finally:
+                if bridge.poll() is None:
+                    bridge.kill()
+finally:
+    kernel.CloseHandle(screen)
+"""
+
+
+def _motion_test_requests(*, external=False):
+    def request(identifier, operation, **fields):
+        return {"version": 1, "id": identifier, "op": operation, **fields}
+
+    def show_spinner(identifier, label, spinner):
+        return request(identifier, "show", inputs=[_description(_spinner_line(label, spinner))])
+
+    timed = _loading_spinner(["A", "B", "C"], "timed", intervalMs=100)
+    opening = request(1, "open", output="stderr")
+    if external:
+        return [opening, show_spinner(2, "Detached", timed), request(3, "close-session")]
+
+    selected = _loading_spinner(["X", "Y", "Z"], "selected", index=1)
+    return [
+        opening,
+        show_spinner(2, "Timed", timed),
+        show_spinner(3, "Selected", selected),
+        request(4, "close", handle="root-1"),
+        show_spinner(5, "Removable", timed),
+        request(6, "remove", handle="root-3"),
+        show_spinner(7, "Final", timed),
+        request(8, "close-session"),
     ]
 
 
@@ -1463,6 +1558,107 @@ number = "left"
             session.send("show", inputs=[_description(_line("Still available"))])
             session.send("close-session")
             self.assertEqual(["Still available"], session.expect_exit().splitlines())
+
+
+    def _motion_observations(self, requests, plan):
+        for request in requests:
+            self.assert_schema(SESSION, request)
+        settings = '[output]\ncolour = "never"\ncharacters = "ascii"\nmotion = "always"\n'
+        with TemporaryDirectory(prefix="r3cli motion conpty ") as temporary:
+            folder = Path(temporary)
+            config = _configuration_file(folder, settings)
+            (folder / "requests.ndjson").write_bytes(
+                b"".join(json.dumps(request).encode("utf-8") + b"\n" for request in requests)
+            )
+            (folder / "observation plan.json").write_text(json.dumps(plan), encoding="utf-8")
+            _capture_conpty(
+                folder,
+                "motion",
+                [*self.command, "--session", "--config", str(config)],
+                self.environment,
+                42,
+                driver_source=CONPTY_MOTION_DRIVER,
+            )
+            frames = (folder / "protocol.ndjson").read_bytes().splitlines(keepends=True)
+            observed = json.loads((folder / "observations.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(len(requests), len(frames))
+        for request, frame in zip(requests, frames):
+            self.assertTrue(frame.endswith(b"\n"))
+            self.assertFalse(frame.endswith(b"\r\n"))
+            reply = _json(frame)
+            self.assert_schema(SESSION, reply)
+            self.assertEqual(request["id"], reply["id"])
+            self.assertEqual(request["op"], reply["op"])
+            self.assertIs(reply["ok"], True)
+        return observed
+
+    def _assert_clock_frames(self, snapshots, label):
+        observed = {
+            row for sample in snapshots for row in sample if row.startswith(label + ": ")
+        }
+        self.assertEqual({f"{label}: {frame} end" for frame in "ABC"}, observed)
+
+    @unittest.skipUnless(os.name == "nt" and PTY is not None, "Requires Windows and pywinpty")
+    def test_terminal_motion_timed_frames_stop_on_close_remove_and_disposal(self):
+        plan = {
+            "3": {"milliseconds": 1100},
+            "4": {"milliseconds": 360},
+            "5": {"milliseconds": 1100},
+            "6": {"milliseconds": 360},
+            "7": {"milliseconds": 1100},
+            "8": {"milliseconds": 360},
+        }
+        observed = self._motion_observations(_motion_test_requests(), plan)
+
+        self._assert_clock_frames(observed["3"]["samples"], "Timed")
+        selected = {
+            row for sample in observed["3"]["samples"] for row in sample
+            if row.startswith("Selected: ")
+        }
+        self.assertEqual({"Selected: Y end"}, selected)
+        closed = observed["4"]
+        self.assertRegex(closed["after"][0], r"^Timed: [ABC] end$")
+        self.assertEqual([closed["after"]], closed["samples"])
+
+        self._assert_clock_frames(observed["5"]["samples"], "Removable")
+        removed = observed["6"]
+        self.assertEqual(closed["after"], removed["after"])
+        self.assertEqual([removed["after"]], removed["samples"])
+
+        self._assert_clock_frames(observed["7"]["samples"], "Final")
+        disposed = observed["8"]
+        self.assertRegex(disposed["after"][-1], r"^Final: [ABC] end$")
+        self.assertEqual([disposed["after"]], disposed["samples"])
+
+    @unittest.skipUnless(os.name == "nt" and PTY is not None, "Requires Windows and pywinpty")
+    def test_terminal_motion_loses_ownership_without_appending_ticks(self):
+        observed = self._motion_observations(
+            _motion_test_requests(external=True), {"2": {"milliseconds": 1100, "external": True}}
+        )["2"]
+        self._assert_clock_frames(observed["samples"], "Detached")
+        after_external = observed["external"]
+        self.assertRegex(after_external[0], r"^Detached: [ABC] end$")
+        self.assertEqual(["External tick marker"], after_external[1:])
+        self.assertEqual([after_external], observed["afterExternal"])
+
+    def test_terminal_motion_never_appends_frames_to_redirected_stderr(self):
+        settings = '[output]\ncolour = "never"\ncharacters = "ascii"\nmotion = "always"\n'
+        spinner = _spinner_line(
+            "Redirected", _loading_spinner(["A", "B", "C"], "timed", intervalMs=100)
+        )
+        with TemporaryDirectory(prefix="r3cli motion redirect ") as temporary:
+            config = _configuration_file(temporary, settings)
+            with RunningSession(self, config=config) as session:
+                session.send("open", output="stderr")
+                view = session.send("show", inputs=[_description(spinner)])["handle"]
+                sleep(0.36)
+                session.send("close", handle=view)
+                session.send("remove", handle=view)
+                session.send("close-session")
+                stderr = session.expect_exit()
+
+        self.assertEqual(["Redirected: A end"], stderr.splitlines())
 
 
 if __name__ == "__main__":

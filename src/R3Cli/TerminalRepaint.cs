@@ -7,12 +7,14 @@ internal sealed class TerminalRepaint(StandardChannel channel)
     private const int MaxOwnedCells = 1_000_000;
     private static readonly object Gate = new();
     private static Ownership? _current;
+    private static ITimer? _wakeup;
+    private static long _generation;
 
     internal bool WriteAndOwn(PreparedOutput prepared, Action<PreparedOutput> emit)
     {
         lock (Gate)
         {
-            _current = null;
+            LoseOwnership();
             int rows = prepared.Rows.Length;
             bool canOwn = TryReadConsole(channel, out var before)
                 && before.X == 0 && Fits(before.Layout, before.Y, rows, prepared.Width)
@@ -34,7 +36,7 @@ internal sealed class TerminalRepaint(StandardChannel channel)
             if (_current is not { } old || old.Owner != this)
                 return false;
 
-            _current = null;
+            LoseOwnership();
             int rows = prepared.Rows.Length;
             if (!Fits(old.Layout, old.Top, rows, prepared.Width)
                 || !HasState(old.End)
@@ -70,7 +72,7 @@ internal sealed class TerminalRepaint(StandardChannel channel)
     {
         lock (Gate)
         {
-            _current = null;
+            LoseOwnership();
             emit();
         }
     }
@@ -80,8 +82,54 @@ internal sealed class TerminalRepaint(StandardChannel channel)
         lock (Gate)
         {
             if (_current?.Owner == this)
-                _current = null;
+                LoseOwnership();
         }
+    }
+
+    internal bool IsOwned
+    {
+        get
+        {
+            lock (Gate)
+                return _current?.Owner == this;
+        }
+    }
+
+    internal void Schedule(TimeProvider clock, TimeSpan? delay, Action refresh)
+    {
+        lock (Gate)
+        {
+            if (_current?.Owner != this)
+                return;
+
+            CancelWakeup();
+            if (delay is not { } next)
+                return;
+
+            long generation = _generation;
+            _wakeup = clock.CreateTimer(_ =>
+            {
+                lock (Gate)
+                {
+                    if (_current?.Owner != this || _generation != generation)
+                        return;
+                }
+                refresh();
+            }, null, next <= TimeSpan.Zero ? TimeSpan.FromMilliseconds(1) : next, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private static void LoseOwnership()
+    {
+        _current = null;
+        CancelWakeup();
+    }
+
+    private static void CancelWakeup()
+    {
+        _generation++;
+        _wakeup?.Dispose();
+        _wakeup = null;
     }
 
     private void CaptureOwnership(ConsoleLayout layout, short top, int rows)
