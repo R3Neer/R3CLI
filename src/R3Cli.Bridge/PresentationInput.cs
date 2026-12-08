@@ -5,7 +5,7 @@ using R3Cli;
 
 namespace R3Cli.Bridge;
 
-internal static class PresentationInput
+internal static partial class PresentationInput
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
@@ -116,6 +116,20 @@ internal static class PresentationInput
                 CheckFields(component, ["kind", "root"]);
                 fields.Add("root", ReadTreeNode(component.GetProperty("root")));
                 break;
+            case "spinner":
+                ReadSpinner(component, fields);
+                break;
+            case "activity-display":
+            case "progress-display":
+                ReadTaskDisplay(component, fields, hasProgress: kind == "progress-display");
+                break;
+            case "progress-bar":
+                CheckFields(component, ["kind", "completed", "total"]);
+                ReadCounts(component, fields);
+                break;
+            case "stages-display":
+                ReadStages(component, fields);
+                break;
             case "table":
                 CheckFields(component, ["kind", "columns", "rows"]);
                 ReadTable(component, fields);
@@ -129,14 +143,18 @@ internal static class PresentationInput
     private static bool Allows(Placement placement, string kind) => placement switch
     {
         Placement.Body => kind is "text" or "subtext" or "colored-text",
-        Placement.Inline => kind is "text" or "subtext" or "colored-text" or "command" or "tab-leader",
+        Placement.Inline => kind is "text" or "subtext" or "colored-text" or "command" or "tab-leader" or "spinner",
         Placement.Leader => kind == "tab-leader",
+        Placement.Spinner => kind == "spinner",
+        Placement.Diagnostic => kind == "diagnostic",
+        Placement.Task => kind is "activity-display" or "progress-display",
         Placement.NodeLine => kind == "line",
         Placement.Recovery => kind is "text" or "subtext" or "colored-text" or "command",
-        Placement.Cell => kind is "text" or "subtext" or "colored-text" or "command" or "tab-leader",
+        Placement.Cell => kind is "text" or "subtext" or "colored-text" or "command" or "tab-leader" or "spinner",
         Placement.Block => kind is "text" or "subtext" or "warning" or "success"
             or "info" or "activity" or "failure" or "colored-text" or "command"
             or "title" or "section" or "banner" or "literal-block" or "diagnostic"
+            or "spinner" or "activity-display" or "progress-bar" or "progress-display" or "stages-display"
             or "table" or "tree" or "view" or "line" or "blank-line" or "field" or "separator" or "tab-leader",
         _ => false
     };
@@ -290,5 +308,5 @@ internal static class PresentationInput
         return value;
     }
 
-    private enum Placement { Block, Inline, Body, Leader, Cell, NodeLine, Recovery }
+    private enum Placement { Block, Inline, Body, Leader, Cell, NodeLine, Recovery, Spinner, Diagnostic, Task }
 }

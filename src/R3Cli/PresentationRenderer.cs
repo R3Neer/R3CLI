@@ -138,6 +138,12 @@ internal sealed partial class PresentationRenderer(
                             fragments.Add(new Segment(chunks[index], style));
                     }
                     break;
+                case "spinner":
+                    FlushFragments();
+                    var spinner = SpinnerGlyph(item, width);
+                    logical.Add(spinner);
+                    prefix += spinner.Cells;
+                    break;
                 case "tab-leader":
                     FlushFragments();
                     var leader = LeaderGlyphs(item, prefix, width).ToArray();

@@ -7,11 +7,14 @@ internal sealed partial class PresentationRenderer
 {
     private Style TitleStyle => TokenStyle("title.foreground");
 
-    private IEnumerable<Segment[]> ComposeRows(IEnumerable<PortableValue.Record> components, int layoutWidth)
+    private IEnumerable<Segment[]> ComposeRows(IEnumerable<PortableValue.Record> components, int layoutWidth) =>
+        CollapseMargins(components.SelectMany(component => BlockItems(component, 0, 0, layoutWidth)));
+
+    private static IEnumerable<Segment[]> CollapseMargins(IEnumerable<BlockItem> items)
     {
         bool hadContent = false;
         bool pendingGap = false;
-        foreach (var item in components.SelectMany(component => BlockItems(component, 0, 0, layoutWidth)))
+        foreach (var item in items)
         {
             if (item.Row is null)
             {
@@ -60,6 +63,10 @@ internal sealed partial class PresentationRenderer
             "banner" => BannerRows(component, width),
             "literal-block" => LiteralRows(component, width),
             "diagnostic" => DiagnosticRows(component, width),
+            "spinner" => SpinnerRows(component, width),
+            "progress-bar" => ProgressBarRows(component, width),
+            "progress-display" or "activity-display" => TaskRows(component, width),
+            "stages-display" => StagesRows(component, width, depth),
             "table" => TableLines(component, width),
             "tree" => TreeLines(component, width),
             "line" => LineRows(component, width),
@@ -78,7 +85,7 @@ internal sealed partial class PresentationRenderer
             yield return AtIndent(row, indentation);
         }
 
-        if (hadRows && kind is ("banner" or "literal-block" or "diagnostic" or "table" or "tree"))
+        if (hadRows && kind is ("banner" or "literal-block" or "diagnostic" or "table" or "tree" or "progress-bar" or "progress-display" or "activity-display" or "stages-display"))
             yield return default;
     }
 

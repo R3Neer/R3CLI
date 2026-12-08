@@ -14,6 +14,7 @@ using System.Text.RegularExpressions;
     ("Theme selection from the host background", ThemeMatchesHostBackground),
     ("Neutral theme for missing or unsuitable background", NeutralThemeForUnavailableOrUnsuitableBackground),
     ("Explicit theme, token override and invalid RGB", ExplicitThemeAndTokenOverrideTakePrecedence),
+    ("Stages expose individually mounted views", StagesExposeIndividuallyMountedViews),
 ];
 
 var failures = 0;
@@ -373,6 +374,44 @@ static string RenderThemeSample(OutputConfiguration configuration)
 
 static bool HasRgb(string sample, int plane, string channels) =>
     Regex.IsMatch(sample, $@"\x1b\[(?:[0-9]+;)*{plane};2;{channels}(?:;[0-9]+)*m");
+
+static void StagesExposeIndividuallyMountedViews()
+{
+    using var writer = new StringWriter();
+    using var scope = Output.Use(writer);
+    var stages = new StagesDisplay(
+        "Updating project",
+        new ActivityDisplay("Resolve initial", state: TaskState.Running),
+        new ProgressDisplay("Download initial", new TaskProgress(0, 2, "files"), state: TaskState.Pending));
+    Check(stages.Stages.Count == 2, "Each supplied task must expose an ordered View.");
+
+    var first = stages.Stages[0].Handle;
+    var second = stages.Stages[1].Handle;
+    Check(!ReferenceEquals(first, second), "Each stage must reserve a distinct View handle.");
+    Reject(() => first.Update("Too early"), "A stage cannot update before its parent is mounted.");
+
+    var root = stages.Show();
+    var initial = writer.ToString();
+    Contains(initial, "Resolve initial");
+    Contains(initial, "Download initial");
+    Check(initial.IndexOf("Resolve initial", StringComparison.Ordinal) <
+          initial.IndexOf("Download initial", StringComparison.Ordinal), "Stage order must match constructor order.");
+
+    var updated = first.Update(new ActivityDisplay("Resolve updated", state: TaskState.Succeeded));
+    Check(ReferenceEquals(first, updated), "Updating a stage must preserve its handle.");
+    second.Update(new ProgressDisplay("Download updated", new TaskProgress(1, 2, "files")));
+    var before = writer.GetStringBuilder().Length;
+    root.Update(new IComponent[] { stages });
+    var snapshot = writer.ToString()[before..];
+    Contains(snapshot, "Resolve updated");
+    Contains(snapshot, "Download updated");
+    Excludes(snapshot, "Resolve initial");
+    Excludes(snapshot, "Download initial");
+
+    root.Remove();
+    Reject(() => first.Update("Removed first stage"), "Removing the parent must invalidate the first stage.");
+    Reject(() => second.Update("Removed second stage"), "Removing the parent must invalidate the second stage.");
+}
 
 static void Check(bool success, string message)
 {

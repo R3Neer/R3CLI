@@ -14,7 +14,7 @@ internal sealed partial class PresentationRenderer
             yield break;
 
         var rows = ((PortableValue.Sequence)table.Fields["rows"]).Items.Cast<PortableValue.Sequence>()
-            .Select(row => row.Items.Cast<PortableValue.Record>().Select(ReadTableCell).ToArray()).ToArray();
+            .Select(row => row.Items.Cast<PortableValue.Record>().Select(cell => ReadTableCell(cell, width)).ToArray()).ToArray();
         var headers = columns.Select(column =>
             new DisplayCell([EscapeDisplay(StringField(column, "header"))], SecondaryStyle)).ToArray();
         var natural = headers.Select((header, index) => Math.Max(header.NaturalWidth,
@@ -143,12 +143,19 @@ internal sealed partial class PresentationRenderer
         }
     }
 
-    private DisplayCell ReadTableCell(PortableValue.Record cell) => StringField(cell, "kind") switch
+    private DisplayCell ReadTableCell(PortableValue.Record cell, int width) => StringField(cell, "kind") switch
     {
         "tab-leader" => new([], SecondaryStyle, cell),
+        "spinner" => SpinnerCell(cell, width),
         "text" or "subtext" or "colored-text" or "command" => new(DisplayText(cell).Split('\n'), InlineStyle(cell)),
         _ => throw new ArgumentException("Expected static inline table cell content.")
     };
+
+    private DisplayCell SpinnerCell(PortableValue.Record cell, int width)
+    {
+        var glyph = SpinnerGlyph(cell, width);
+        return new DisplayCell([glyph.Text], glyph.Style);
+    }
 
     private readonly record struct DisplayCell(string[] Lines, Style Style, PortableValue.Record? Leader = null)
     {
@@ -199,16 +206,19 @@ internal sealed partial class PresentationRenderer
         }
     }
 
-    private static bool TreeFits(TreeVisualNode[] nodes, int branch, int width) =>
+    private bool TreeFits(TreeVisualNode[] nodes, int branch, int width) =>
         nodes.All(node => node.Depth == 0
             || (long)node.Depth * branch + FirstDrawableWidth(node.Line) <= width);
 
-    private static int FirstDrawableWidth(PortableValue.Record line)
+    private int FirstDrawableWidth(PortableValue.Record line)
     {
         foreach (var item in Records(line, "items"))
         {
-            if (StringField(item, "kind") == "tab-leader")
+            string kind = StringField(item, "kind");
+            if (kind == "tab-leader")
                 continue;
+            if (kind == "spinner")
+                return SpinnerGlyph(item, int.MaxValue).Cells;
 
             foreach (var glyph in StaticLineLayout.Text(DisplayText(item), Style.Plain, int.MaxValue))
                 if (glyph.Cells > 0 && !string.IsNullOrWhiteSpace(glyph.Text))

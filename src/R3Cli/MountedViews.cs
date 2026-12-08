@@ -94,8 +94,10 @@ internal sealed class MountedViews(OutputSession owner) : IDisposable
                 result.Add(component switch
                 {
                     View view => new ViewItem.ChildView(BuildView(view, parent)),
-                    Section section => new ViewItem.Section(section.DescribeWithChildren(new PortableValue.Sequence([])),
-                        BuildItems(section.Children, parent)),
+                    StagesDisplay stages => new ViewItem.Container(stages.DescribeWithStages(new PortableValue.Sequence([])),
+                        "stages", BuildItems(stages.Stages, parent)),
+                    Section section => new ViewItem.Container(section.DescribeWithChildren(new PortableValue.Sequence([])),
+                        "children", BuildItems(section.Children, parent)),
                     null => throw new ArgumentException("Expected a non-null component.", nameof(components)),
                     _ => new ViewItem.Component(component.ToDescription())
                 });
@@ -222,9 +224,9 @@ internal sealed class MountedViews(OutputSession owner) : IDisposable
         {
             if (item is ViewItem.ChildView child)
                 yield return child.View;
-            if (item is ViewItem.Section section)
+            if (item is ViewItem.Container container)
             {
-                foreach (var nested in ChildViews(section.Items))
+                foreach (var nested in ChildViews(container.Items))
                     yield return nested;
             }
         }
@@ -237,8 +239,8 @@ internal sealed class MountedViews(OutputSession owner) : IDisposable
         {
             if (item is ViewItem.ChildView child && child.View == target)
                 continue;
-            retained.Add(item is ViewItem.Section section
-                ? section with { Items = WithoutChild(section.Items, target) } : item);
+            retained.Add(item is ViewItem.Container container
+                ? container with { Items = WithoutChild(container.Items, target) } : item);
         }
         return retained.ToImmutable();
     }
@@ -258,9 +260,9 @@ internal sealed class MountedViews(OutputSession owner) : IDisposable
                     var childItems = change?.ItemsFor(child.View) ?? child.View.Items;
                     yield return Description.Create("view", ("children", DescribeChildren(childItems, change)));
                     break;
-                case ViewItem.Section section:
-                    var fields = section.Shell.Fields.Fields.SetItem("children", DescribeChildren(section.Items, change));
-                    yield return section.Shell with { Fields = new PortableValue.Record(fields) };
+                case ViewItem.Container container:
+                    var fields = container.Shell.Fields.Fields.SetItem(container.ChildField, DescribeChildren(container.Items, change));
+                    yield return container.Shell with { Fields = new PortableValue.Record(fields) };
                     break;
                 default:
                     throw new InvalidOperationException("Unknown mounted content.");
@@ -363,5 +365,5 @@ internal abstract record ViewItem
 {
     internal sealed record Component(ComponentDescription Description) : ViewItem;
     internal sealed record ChildView(MountedView View) : ViewItem;
-    internal sealed record Section(ComponentDescription Shell, ImmutableArray<ViewItem> Items) : ViewItem;
+    internal sealed record Container(ComponentDescription Shell, string ChildField, ImmutableArray<ViewItem> Items) : ViewItem;
 }
