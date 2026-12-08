@@ -8,16 +8,14 @@ C# 15 preview is the language for the shared backend and official contracts. The
 
 ## Responsibilities
 
-Use the pinned SDK and LangVersion preview for C# compilation. The verified Windows installation is D:/Program Files/dotnet, with SDKs 10.0.300 and 11.0.100-rc.2.26504.105 coexisting under sdk. This machine path is installation evidence, not a hardcoded build dependency for other machines. R3CLI's native implementation is not part of this documentation update.
+Build the C# library, bridge and Nushell plugin with the pinned SDK and LangVersion preview. An explicit dotnet path is convenient when the SDK is installed outside PATH. Applications consume the library from a matching .NET runtime. See [[docs/integration/local-artifacts|Local presentation artifacts]] for the bundle and its requirements.
 
 ## Rules
 
-- Native InlineInput and ComponentInput unions accept interface/string cases at authoring boundaries.
-- Use params IEnumerable<T> for variadic sequences; preserve required-first-item/collection overloads for nonempty tables.
-- Isolated compiler verification with the pinned SDK has passed interface/string union declarations, conversions from string and an interface-typed variable, and expanded params IEnumerable<union> arguments.
-- This probe does not establish every constructor/collection overload, negative compilation case, runtime renderer, adapter or Native AOT behavior. Verify those with implementation-specific tests when that work is authorized.
-- Preserve validation, named arguments and identity when applying modern syntax.
-- Execution/distribution mode remains independently addressed in [[docs/questions/native-aot-or-jit|Native AOT or JIT]].
+- Native InlineInput and ComponentInput unions accept interface and string cases at authoring boundaries.
+- Use params IEnumerable<T> for variadic sequences and retain the required-first-row table overload.
+- Keep validation, named arguments and identity in the public API when applying newer syntax.
+- The framework-dependent bundle is the verified local baseline. [[docs/questions/native-aot-or-jit|Native AOT or JIT]] tracks the deployment decision.
 
 ## Example
 

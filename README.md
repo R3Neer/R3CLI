@@ -1,7 +1,7 @@
 # R3CLI
 
 > [!NOTE]
-> The implementation and quick starts below describe the existing Python and shell packages. The current C# API specification lives in [`docs/`](docs/README.md); reorganizing that reference does not implement or publish the new backend.
+> The C# presentation backend and its language adapters are documented in [docs](docs/README.md). See the [local artifact guide](docs/integration/local-artifacts.md) to build them. The existing Python and shell package quick starts below remain available to their current callers.
 
 [![CI](https://github.com/R3Neer/R3CLI/actions/workflows/ci.yml/badge.svg)](https://github.com/R3Neer/R3CLI/actions/workflows/ci.yml)
 

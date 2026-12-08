@@ -8,7 +8,8 @@ R3CLI has a shared C# backend and idiomatic language-facing adapters. Integratio
 
 ## Contents
 
-- [[docs/integration/build-baseline|Build baseline]] defines C# 15 preview and compiler verification.
+- [[docs/integration/build-baseline|Build baseline]] defines the pinned compiler and runtime baseline.
+- [[docs/integration/local-artifacts|Local presentation artifacts]] describes build artifacts and local setup.
 - [[docs/integration/output-destinations|Output destinations]] defines process-channel binding, supplied writers and destination verification.
 - [[docs/integration/adapter-boundaries|Adapter boundaries]] defines responsibilities and scope for consuming components.
 - [[docs/integration/structured-results|Structured results]] defines portable values, result metadata and the versioned JSON envelope.

@@ -65,7 +65,7 @@ A facade can send a single ComponentInput to `--normalize-component` to capture 
 
 Built-in identifiers, comments, help labels, diagnostics and fallback text are English. Application-supplied content is preserved. Stable section and diagnostic identifiers are separate from visible labels.
 
-These are integration contracts, not a claim that native-shell bindings or end-to-end transport tests already exist. The concrete C# contracts remain in [[docs/presentation/README|Presentation]] and [[docs/command-system/README|Command System]].
+See [[docs/integration/adapters/README|Language adapters]] for the supported entry points and [[docs/integration/local-artifacts|Local presentation artifacts]] for the cross-language integration baseline.
 
 ## Class diagram
 
