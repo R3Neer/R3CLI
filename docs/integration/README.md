@@ -16,6 +16,7 @@ R3CLI has a shared C# backend and idiomatic language-facing adapters. Integratio
 - [[docs/integration/component-input|Component input]] defines construction input and presentation replay.
 - [[docs/integration/adapter-session|Adapter session protocol]] defines the bridge messages and Nushell's implicit session.
 - [[docs/integration/adapter-references|Adapter component references]] defines companion documentation for each language.
+- [[docs/integration/presentation-implementation|Presentation implementation plan]] defines the vertical slice and follow-on work.
 
 ## Reading guide
 

@@ -1,0 +1,320 @@
+"""Black-box acceptance for the R3CLI presentation vertical slice.
+
+Run `python tests/test_presentation_vertical_slice.py --bridge path/to/R3Cli.Bridge.dll`.
+R3CLI_BRIDGE_DLL and R3CLI_DOTNET can provide the binary paths. Install
+jsonschema to also validate requests and responses with the documented schemas.
+
+Terminal check, separate from the redirected-stream tests: run the same bridge
+with --demo-report in an interactive terminal. Inspect the header rule, the
+"2 KiB" cell, and the warning marker. Then redirect stdout and leave stderr
+attached to a terminal to verify the warning still appears on that destination.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+from queue import Empty, Queue
+import subprocess
+from tempfile import TemporaryFile
+from threading import Thread
+import unittest
+
+try:
+    from jsonschema import Draft202012Validator
+    from referencing import Registry, Resource
+except ImportError:
+    Draft202012Validator = None
+
+
+SCHEMA_NAMES = {
+    "adapter-session-v1.schema.json": "urn:r3cli:adapter-session:v1",
+    "component-input-v1.schema.json": "urn:r3cli:component-input:v1",
+    "structured-result-v1.schema.json": "urn:r3cli:structured-result:v1",
+    "presentation-component-v1.schema.json": "urn:r3cli:presentation-component:v1",
+}
+SESSION = "urn:r3cli:adapter-session:v1"
+RESULT = "urn:r3cli:structured-result:v1"
+PRESENTATION = "urn:r3cli:presentation-component:v1"
+SCHEMA_DIR = Path(__file__).resolve().parents[1] / "docs" / "schemas"
+TIMEOUT = 15
+
+
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def _reject_constant(token):
+    raise ValueError(f"{token} is not JSON")
+
+
+def _json(raw):
+    return json.loads(
+        raw.decode("utf-8"),
+        object_pairs_hook=_unique_pairs,
+        parse_constant=_reject_constant,
+    )
+
+
+def _schema_validators():
+    if Draft202012Validator is None:
+        return {}
+    registry = Registry()
+    schemas = {}
+    for file_name, uri in SCHEMA_NAMES.items():
+        document = _json((SCHEMA_DIR / file_name).read_bytes())
+        if document["$id"] != uri:
+            raise ValueError(f"{file_name} has unexpected schema ID {document['$id']}")
+        Draft202012Validator.check_schema(document)
+        schemas[uri] = document
+        registry = registry.with_resource(uri, Resource.from_contents(document))
+    return {
+        uri: Draft202012Validator(schema, registry=registry)
+        for uri, schema in schemas.items()
+    }
+
+
+def _warning(message):
+    return {
+        "mode": "construct",
+        "component": {"kind": "warning", "body": {"kind": "text", "text": message}},
+    }
+
+
+def _table(field="name"):
+    return {
+        "mode": "construct",
+        "component": {
+            "kind": "table",
+            "columns": [{"header": "File", "field": field}, {"header": "Size", "field": "size"}],
+            "rowSchema": {"fields": {"size": {"type": "bytesize"}}},
+            "rows": [{"name": "demo.jar", "size": 2048}],
+        },
+    }
+
+
+class RunningSession:
+    """A session client that demands each reply before it sends its next request."""
+
+    def __init__(self, checks):
+        self.checks = checks
+        self.stderr = TemporaryFile()
+        self.process = subprocess.Popen(
+            [*checks.command, "--session"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=self.stderr,
+            env=checks.environment,
+        )
+        self.lines = Queue()
+        self.reader = Thread(target=self._read_stdout, daemon=True)
+        self.reader.start()
+        self.request_id = 0
+
+    def _read_stdout(self):
+        for line in self.process.stdout:
+            self.lines.put(line)
+        self.lines.put(b"")
+
+    def send(self, operation, *, success=True, separator=b"\n", **fields):
+        self.request_id += 1
+        request = {"version": 1, "id": self.request_id, "op": operation, **fields}
+        self.checks.assert_schema(SESSION, request)
+        frame = json.dumps(request, ensure_ascii=False).encode("utf-8")
+        self.process.stdin.write(frame + separator)
+        self.process.stdin.flush()
+        reply = self.read_frame()
+        self.checks.assertEqual(self.request_id, reply["id"])
+        self.checks.assertIs(reply["ok"], success)
+        if success:
+            self.checks.assertEqual(operation, reply["op"])
+        else:
+            self.checks.assertTrue(reply["error"]["code"])
+            self.checks.assertTrue(reply["error"]["message"])
+        return reply
+
+    def _next_line(self):
+        try:
+            return self.lines.get(timeout=TIMEOUT)
+        except Empty:
+            raise AssertionError("Session did not emit a response or EOF in time") from None
+
+    def read_frame(self):
+        raw = self._next_line()
+        self.checks.assertTrue(raw.endswith(b"\n"), f"Expected a complete frame, got {raw!r}")
+        self.checks.assertFalse(raw.endswith(b"\r\n"), f"Expected LF framing, got {raw!r}")
+        response = _json(raw)
+        self.checks.assert_schema(SESSION, response)
+        self.checks.assertEqual(1, response["version"])
+        return response
+
+    def expect_exit(self, *, disconnect=False):
+        if disconnect:
+            self.process.stdin.close()
+        self.checks.assertEqual(
+            b"", self._next_line(), "Unexpected stdout after the final response"
+        )
+        self.checks.assertEqual(0, self.process.wait(timeout=TIMEOUT))
+        self.stderr.seek(0)
+        return self.stderr.read().decode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        if self.process.poll() is None:
+            self.process.kill()
+        self.process.wait(timeout=TIMEOUT)
+        self.reader.join(timeout=TIMEOUT)
+        self.process.stdin.close()
+        self.process.stdout.close()
+        self.stderr.close()
+
+
+class PresentationVerticalSlice(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        bridge = os.environ.get("R3CLI_BRIDGE_DLL")
+        if not bridge:
+            raise unittest.SkipTest("Set R3CLI_BRIDGE_DLL to run the C# acceptance suite")
+        binary = Path(bridge).resolve(strict=True)
+        cls.command = [os.environ.get("R3CLI_DOTNET", "dotnet"), str(binary)]
+        cls.environment = dict(os.environ)
+        for name in ("COLORTERM", "CLICOLOR", "CLICOLOR_FORCE", "FORCE_COLOR", "NO_COLOR"):
+            cls.environment.pop(name, None)
+        cls.validators = _schema_validators()
+
+    def assert_schema(self, uri, value):
+        if self.validators:
+            self.validators[uri].validate(value)
+
+    def demo(self, *args):
+        process = subprocess.run(
+            [*self.command, "--demo-report", *args],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            env=self.environment,
+            timeout=TIMEOUT,
+            check=False,
+        )
+        self.assertEqual(0, process.returncode, process.stderr.decode("utf-8"))
+        self.assertNotIn(b"\x1b", process.stdout)
+        self.assertNotIn(b"\x1b", process.stderr)
+        self.assertRegex(process.stderr.decode("utf-8"), r"(?m)^[ \t]*!\s+\S")
+        self.assertNotIn(b"demo.jar", process.stderr)
+        return process
+
+    def test_human_report_routes_warning_and_renders_bytesize(self):
+        process = self.demo()
+        human = process.stdout.decode("utf-8")
+        lines = human.splitlines()
+        header = next(index for index, line in enumerate(lines) if "File" in line)
+        self.assertIn("Size", lines[header])
+        self.assertRegex(lines[header + 1].strip(), r"^(?:─{2,}|-{2,})$")
+        self.assertIn("demo.jar", lines[header + 2])
+        self.assertIn("2 KiB", lines[header + 2])
+        self.assertNotIn("2048", human)
+        for warning_line in process.stderr.decode("utf-8").splitlines():
+            if warning_line.strip():
+                self.assertNotIn(warning_line.strip(), human)
+
+    def test_structured_report_preserves_the_original_bytesize(self):
+        process = self.demo("--json")
+        result = _json(process.stdout)
+        self.assert_schema(RESULT, result)
+        self.assertEqual(1, result["version"])
+        self.assertEqual("sequence", result["schema"]["type"])
+        item = result["schema"]["items"]
+        self.assertEqual("record", item["type"])
+        self.assertEqual("bytesize", item["fields"]["size"]["type"])
+        self.assertIsInstance(result["data"], list)
+        report_row = next(row for row in result["data"] if row["name"] == "demo.jar")
+        self.assertIs(type(report_row["size"]), int)
+        self.assertEqual(2048, report_row["size"])
+        self.assertNotIn(b"2 KiB", process.stdout)
+
+    def test_presentation_json_preserves_the_visual_table(self):
+        process = self.demo("--presentation-json")
+        document = _json(process.stdout)
+        self.assert_schema(PRESENTATION, document)
+        self.assertEqual(1, document["version"])
+        table = document["component"]
+        self.assertEqual("table", table["kind"])
+        self.assertEqual(["File", "Size"], [column["header"] for column in table["columns"]])
+        self.assertTrue(
+            any([cell["text"] for cell in row] == ["demo.jar", "2 KiB"] for row in table["rows"])
+        )
+        self.assertNotIn(b"2048", process.stdout)
+
+    def test_session_routes_rendering_and_preserves_handle_lifecycle(self):
+        with RunningSession(self) as session:
+            session.send("open", output="stderr", separator=b"\r\n")
+            warning = "Checking façade files"
+            handle = session.send("show", inputs=[_warning(warning)])["handle"]
+            table_handle = session.send("show", inputs=[_table()])["handle"]
+            self.assertTrue(handle)
+            self.assertTrue(table_handle)
+            self.assertNotEqual(handle, table_handle)
+
+            success = "12 files checked"
+            update = {
+                "mode": "description",
+                "document": {
+                    "version": 1,
+                    "component": {"kind": "success", "body": {"kind": "text", "text": success}},
+                },
+            }
+            self.assertEqual(handle, session.send("update", handle=handle, inputs=[update])["handle"])
+            self.assertEqual(handle, session.send("update", handle=handle, inputs=[])["handle"])
+            session.send("close", handle=handle)
+            session.send("close", handle=handle)
+            failure = session.send("update", success=False, handle=handle, inputs=[])
+            self.assertEqual("View.Closed", failure["error"]["code"])
+            if "path" in failure["error"]:
+                self.assertEqual("/handle", failure["error"]["path"])
+            session.send("remove", handle=handle)
+            session.send("remove", handle=handle)
+            session.send("close-session")
+            stderr = session.expect_exit()
+
+        self.assertNotIn("\x1b", stderr)
+        for expected in [warning, success, "File", "Size", "demo.jar", "2 KiB"]:
+            self.assertIn(expected, stderr)
+        self.assertIn(f"! {warning}", stderr)
+        self.assertNotIn("2048", stderr)
+
+    def test_session_rejects_an_invalid_table_without_partial_rendering(self):
+        with RunningSession(self) as session:
+            session.send("open", output="stderr")
+            session.send("show", inputs=[_table(field="missing")], success=False)
+            empty = session.send("show", inputs=[])["handle"]
+            self.assertTrue(empty)
+            self.assertEqual(empty, session.send("update", handle=empty, inputs=[])["handle"])
+            session.send("close-session")
+            self.assertEqual("", session.expect_exit())
+
+    def test_session_disconnect_exits_even_when_a_view_is_open(self):
+        with RunningSession(self) as session:
+            session.send("open", output="stderr")
+            message = "Still open at disconnect"
+            session.send("show", inputs=[_warning(message)])
+            self.assertIn(message, session.expect_exit(disconnect=True))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bridge", help="Path to R3Cli.Bridge.dll (or set R3CLI_BRIDGE_DLL)")
+    parser.add_argument("--dotnet", help="Path to dotnet (or set R3CLI_DOTNET)")
+    options, unittest_args = parser.parse_known_args()
+    if options.bridge:
+        os.environ["R3CLI_BRIDGE_DLL"] = options.bridge
+    if options.dotnet:
+        os.environ["R3CLI_DOTNET"] = options.dotnet
+    if not os.environ.get("R3CLI_BRIDGE_DLL"):
+        parser.error("--bridge or R3CLI_BRIDGE_DLL is required")
+    unittest.main(argv=[__file__, *unittest_args])
