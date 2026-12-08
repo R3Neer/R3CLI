@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using R3Cli;
 
@@ -33,75 +34,63 @@ internal static class ComponentReader
                 : new Column(header, field.GetString()!, alignment: alignment);
         }).ToArray();
 
-        Dictionary<string, string> types = new(StringComparer.Ordinal);
-        bool hasSchema = component.TryGetProperty("rowSchema", out var schema);
-        if (hasSchema)
-        {
-            foreach (var field in schema.GetProperty("fields").EnumerateObject())
-            {
-                string type = GetText(field.Value, "type");
-                if (!SemanticValueCodec.IsSemantic(type) && type is not ("string" or "integer" or "float64" or "boolean" or "null"))
-                    throw new ArgumentException($"Unsupported field type '{type}' in this slice.");
-                types.Add(field.Name, type);
-            }
-        }
+        ResultSchema.Record? rowSchema = component.TryGetProperty("rowSchema", out var schema)
+            ? ReadRowSchema(schema) : null;
 
         return new Table(columns, component.GetProperty("rows").EnumerateArray().Select(row =>
         {
-            if (row.ValueKind == JsonValueKind.Array && !hasSchema)
+            if (row.ValueKind == JsonValueKind.Array && rowSchema is null)
                 return new Row(row.EnumerateArray().Select(value => ReadValue(value, null)));
 
             var values = row.EnumerateObject().ToDictionary(field => field.Name,
-                field => ReadValue(field.Value, types.GetValueOrDefault(field.Name)), StringComparer.Ordinal);
-            if (types.Keys.Any(field => !values.ContainsKey(field)))
-                throw new ArgumentException("A row is missing a schema field.");
+                field => ReadValue(field.Value, rowSchema?.Fields.GetValueOrDefault(field.Name)), StringComparer.Ordinal);
+            if (rowSchema is not null && rowSchema.Fields.Keys.Any(field =>
+                    !rowSchema.Optional.Contains(field) && !values.ContainsKey(field)))
+                throw new ArgumentException("A row is missing a required schema field.");
             return Row.FromFields(values);
         }));
     }
 
-    private static object? ReadValue(JsonElement value, string? type)
+    private static ResultSchema.Record ReadRowSchema(JsonElement schema)
     {
-        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("$type", out var tag))
+        if (schema.ValueKind == JsonValueKind.String)
+            throw new ArgumentException("No named table schema is registered. Supply an inline row schema.");
+
+        var properties = schema.EnumerateObject().Select(field => field.Name).ToArray();
+        if (properties.Any(property => property is not ("fields" or "optional"))
+            || properties.Distinct(StringComparer.Ordinal).Count() != properties.Length)
+            throw new ArgumentException("Unexpected or duplicate row schema property.");
+
+        var fields = schema.GetProperty("fields").EnumerateObject().ToImmutableDictionary(
+            field => field.Name, field => ResultSchema.Read(field.Value), StringComparer.Ordinal);
+        ImmutableHashSet<string>? optional = null;
+        if (schema.TryGetProperty("optional", out var entries))
         {
-            string tagType = tag.GetString() ?? throw new ArgumentException("Expected a semantic type tag.");
-            if (!SemanticValueCodec.IsSemantic(tagType)
-                || value.EnumerateObject().Count() != 2 || !value.TryGetProperty("value", out var explicitValue))
-                throw new ArgumentException("Invalid semantic value tag.");
-            if (type is not null && type != tagType)
-                throw new ArgumentException("The semantic tag does not match the field schema.");
-            return SemanticValueCodec.Decode(tagType, explicitValue);
+            var names = entries.EnumerateArray().Select(entry =>
+                entry.GetString() ?? throw new ArgumentException("An optional field requires a name.")).ToArray();
+            optional = names.ToImmutableHashSet(StringComparer.Ordinal);
+            if (optional.Count != names.Length)
+                throw new ArgumentException("Duplicate optional field name.");
         }
-
-        if (type is not null && SemanticValueCodec.IsSemantic(type))
-            return SemanticValueCodec.Decode(type, value);
-
-        if (type is not null)
-        {
-            return type switch
-            {
-                "string" => value.GetString() ?? throw new ArgumentException("Expected a string."),
-                "integer" => value.GetInt64(),
-                "float64" => Finite(value.GetDouble()),
-                "boolean" => value.GetBoolean(),
-                "null" when value.ValueKind == JsonValueKind.Null => null,
-                _ => throw new ArgumentException($"Invalid value for '{type}'.")
-            };
-        }
-
-        return value.ValueKind switch
-        {
-            JsonValueKind.Null => null,
-            JsonValueKind.String => value.GetString(),
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.Number when value.TryGetInt64(out long integer) => integer,
-            JsonValueKind.Number when value.GetRawText().IndexOfAny(['.', 'e', 'E']) >= 0 => Finite(value.GetDouble()),
-            _ => throw new ArgumentException("Unsupported source value in this slice.")
-        };
+        return new ResultSchema.Record(fields, optional);
     }
 
-    private static double Finite(double value) => double.IsFinite(value) ? value
-        : throw new ArgumentException("A portable number must be finite.");
+    private static object? ReadValue(JsonElement value, ResultSchema? schema) =>
+        DomainValue(PortableValueCodec.Decode(value, schema));
+
+    private static object? DomainValue(PortableValue value) => value switch
+    {
+        PortableValue.Null => null,
+        PortableValue.Boolean item => item.Value,
+        PortableValue.Text item => item.Value,
+        PortableValue.Integer item => item.Value,
+        PortableValue.Float64 item => item.Value,
+        PortableValue.Semantic item => SemanticValueCodec.Materialize(item),
+        PortableValue.Record item => item.Fields.ToImmutableDictionary(
+            field => field.Key, field => DomainValue(field.Value), StringComparer.Ordinal),
+        PortableValue.Sequence item => item.Items.Select(DomainValue).ToImmutableArray(),
+        _ => value
+    };
 
     private static IMessageBody Body(JsonElement component) => Kind(component) switch
     {

@@ -29,6 +29,20 @@ internal static class SemanticValueCodec
         _ => throw new ArgumentException($"Unsupported semantic type '{type}'.", nameof(type))
     };
 
+    internal static ISemanticValue Materialize(PortableValue.Semantic value) => (value.Type, value.Value) switch
+    {
+        ("bytesize", PortableValue.Integer item) => new ByteSize(item.Value),
+        ("duration", PortableValue.Integer item) => new Duration(item.Value),
+        ("timestamp", PortableValue.Text item) => new Timestamp(ReadTimestamp(item.Value)),
+        ("calendar-date", PortableValue.Text item) => new CalendarDate(ReadDate(item.Value)),
+        ("time-of-day", PortableValue.Text item) => new TimeOfDay(ReadTime(item.Value)),
+        ("semver", PortableValue.Text item) => new SemanticVersion(item.Value),
+        ("percentage", PortableValue.Text item) => new Percentage(ReadDecimal(value.Type, item.Value, signed: true)),
+        ("transfer-rate", PortableValue.Text item) => new TransferRate(ReadDecimal(value.Type, item.Value, signed: false)),
+        ("binary", PortableValue.Text item) => new BinaryData(ReadBinary(item.Value)),
+        _ => throw Invalid(value.Type, "an exact portable representation")
+    };
+
     internal static PortableValue.Semantic Encode(ISemanticValue value)
     {
         ArgumentNullException.ThrowIfNull(value);

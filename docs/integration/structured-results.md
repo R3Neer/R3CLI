@@ -27,6 +27,14 @@ Derived display values, headers, colours and rendering geometry belong to [[docs
 
 For a one-shot command, the tool selects structured mode explicitly, writes one complete result document to stdout and sends human progress or diagnostics to stderr. Adapters decode only a successful, complete response. An application outcome such as `unavailable` can be a declared result variant. The process failure path remains separate. Destination redirection controls human presentation policy. See [[docs/integration/output-destinations|Output destinations]].
 
+## C# authoring
+
+Use `StructuredResult.Capture(value)` to turn a supported CLR value, semantic value or collection into a portable value. `new StructuredResult(data, schema).ToJson()` validates and encodes the result. `StructuredResult.FromJson(json)` validates incoming data and returns the portable value and its schema. When a result uses a schema identifier, supply a local resolver to FromJson. The codec does not retrieve schemas over the network.
+
+`ResultSchema.Parse` reads an inline value schema. The programmatic constructors cover scalars, sequences, tuples, records, nullable values, variants and unions. A result with a schema identifier carries the resolved schema in memory when it is encoded.
+
+`StructuredResult.FromTable(table)` projects every original row, preserving unselected fields. The default `StructuredResult.FromTree(tree)` projection returns a data record and ordered children at every node. The wrapper keeps a source field named children alongside the actual child relationship. Applications can author a different portable shape when their schema defines it.
+
 ## Example
 
 An item schema declares ByteSize once. The result retains both files and the original `enabled` field even if the table hides it.

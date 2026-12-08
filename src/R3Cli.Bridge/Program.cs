@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using R3Cli;
 using R3Cli.Bridge;
 
@@ -54,24 +53,10 @@ static void ShowDemo(string? mode)
     switch (mode)
     {
         case "--json":
-            Console.WriteLine(JsonSerializer.Serialize(new
-            {
-                version = 1,
-                schema = new
-                {
-                    type = "sequence",
-                    items = new
-                    {
-                        type = "record",
-                        fields = new { name = new { type = "string" }, size = new { type = "bytesize" } }
-                    }
-                },
-                data = report.Rows.Select(row => new
-                {
-                    name = (string)row["name"]!,
-                    size = ((ByteSize)row["size"]!).Bytes
-                })
-            }));
+            var schema = ResultSchema.Parse("""
+                {"type":"sequence","items":{"type":"record","fields":{"name":{"type":"string"},"size":{"type":"bytesize"}}}}
+                """);
+            Console.WriteLine(StructuredResult.FromTable(report, schema).ToJson());
             break;
         case "--presentation-json":
             Console.WriteLine(report.ToJson());
