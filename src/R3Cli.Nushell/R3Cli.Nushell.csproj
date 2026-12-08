@@ -6,7 +6,6 @@
     <AssemblyName>nu_plugin_r3cli</AssemblyName>
     <UseAppHost>true</UseAppHost>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../R3Cli/R3Cli.csproj" />

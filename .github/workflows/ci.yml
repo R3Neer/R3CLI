@@ -64,3 +64,53 @@ jobs:
           if not (nu-check $adapter) { error make { msg: 'Packaged Nushell adapter failed nu-check.' } }
       - name: Validate the packaged Nushell adapter
         run: python tests/run_nushell_contract.py
+
+  native-presentation:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: hustcer/setup-nu@v3
+        with:
+          version: "0.117.0"
+      - name: Install native acceptance prerequisites
+        run: python -m pip install -e "." jsonschema pywinpty
+      - name: Verify the SDK and shells
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $expected = (Get-Content global.json -Raw | ConvertFrom-Json).sdk.version
+          if ((dotnet --version) -ne $expected) { throw "Expected .NET SDK $expected." }
+          if ((nu --version) -ne '0.117.0') { throw 'Expected Nushell 0.117.0.' }
+          Get-Command pwsh -ErrorAction Stop | Out-Null
+          python -c "import jsonschema, winpty"
+      - name: Build native presentation
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet build src/R3Cli.Bridge/R3Cli.Bridge.csproj -c Release
+          dotnet build src/R3Cli.Nushell/R3Cli.Nushell.csproj -c Release
+          dotnet build tests/R3Cli.SessionContract/R3Cli.SessionContract.csproj -c Release
+      - name: Verify C# formatting
+        shell: pwsh
+        run: |
+          foreach ($project in (Get-ChildItem src, tests -Filter *.csproj -Recurse)) {
+            dotnet format whitespace $project.FullName --verify-no-changes --no-restore
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Run C# presentation contracts
+        run: dotnet run --project tests/R3Cli.SessionContract/R3Cli.SessionContract.csproj -c Release --no-build
+      - name: Run native bridge and adapter acceptance
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $bridge = 'src/R3Cli.Bridge/bin/Release/net11.0/R3Cli.Bridge.dll'
+          $plugin = 'src/R3Cli.Nushell/bin/Release/net11.0/nu_plugin_r3cli.exe'
+          python -B tests/test_presentation_vertical_slice.py --bridge $bridge -v
+          python -B tests/test_presentation_adapters.py --bridge $bridge -v
+          python -B tests/test_nushell_presentation_adapter.py --bridge $bridge --plugin $plugin -v

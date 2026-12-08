@@ -19,32 +19,32 @@ internal sealed class NuCommands : IDisposable
         switch (name)
         {
             case "r3cli show":
-            {
-                JsonArray items = Inputs(incoming, positional, skip: 0);
-                if (_session is null || !_session.IsOpen)
                 {
-                    _session?.Dispose();
-                    _session = null;
-                    _session = new BridgeSession();
-                    setGcDisabled(true);
+                    JsonArray items = Inputs(incoming, positional, skip: 0);
+                    if (_session is null || !_session.IsOpen)
+                    {
+                        _session?.Dispose();
+                        _session = null;
+                        _session = new BridgeSession();
+                        setGcDisabled(true);
+                    }
+                    var response = _session.Request("show", new JsonObject { ["inputs"] = items });
+                    return NuValues.Write(Handle(response, _session), span);
                 }
-                var response = _session.Request("show", new JsonObject { ["inputs"] = items });
-                return NuValues.Write(Handle(response, _session), span);
-            }
             case "r3cli update":
-            {
-                var (session, handle) = ResolveHandle(positional, null);
-                JsonArray items = Inputs(incoming, positional, skip: 1);
-                var response = session.Request("update", new JsonObject { ["handle"] = handle, ["inputs"] = items });
-                return NuValues.Write(Handle(response, session), span);
-            }
+                {
+                    var (session, handle) = ResolveHandle(positional, null);
+                    JsonArray items = Inputs(incoming, positional, skip: 1);
+                    var response = session.Request("update", new JsonObject { ["handle"] = handle, ["inputs"] = items });
+                    return NuValues.Write(Handle(response, session), span);
+                }
             case "r3cli close":
             case "r3cli remove":
-            {
-                var (session, handle) = ResolveHandle(positional, incoming);
-                session.Request(name == "r3cli close" ? "close" : "remove", new JsonObject { ["handle"] = handle });
-                return null;
-            }
+                {
+                    var (session, handle) = ResolveHandle(positional, incoming);
+                    session.Request(name == "r3cli close" ? "close" : "remove", new JsonObject { ["handle"] = handle });
+                    return null;
+                }
             case "r3cli to-json":
                 string json = BridgeSession.NormalizeComponent(AsInput(OneInput(incoming, positional)));
                 return NuValues.Write(JsonValue.Create(json), span);

@@ -1,0 +1,322 @@
+using System.Collections.Immutable;
+
+namespace R3Cli.Sessions;
+
+internal sealed partial class MountedViews(OutputSession owner) : IDisposable
+{
+    // Handles can be offered to several sessions at once. A process-wide reservation
+    // excludes another candidate until this placement commits or rolls back.
+    private static readonly Lock ReservationsLock = new();
+    private static readonly HashSet<ViewHandle> Reservations = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ViewHandle, MountedView> _mounted = new(ReferenceEqualityComparer.Instance);
+
+    internal PlacementChange PrepareShow(IComponent[] components) =>
+        Prepare(new MountedView(new ViewHandle(), parent: null), components, newRoot: true);
+
+    internal PlacementChange PrepareUpdate(ViewHandle handle, IComponent[] components)
+    {
+        RequireOwner(handle);
+        if (handle.State == ViewState.Removed)
+            throw new InvalidOperationException("The view was removed.");
+
+        var target = _mounted[handle];
+        if (handle.State == ViewState.Closed || HasClosedAncestor(target))
+            throw new InvalidOperationException("The view is closed.");
+        return Prepare(target, components, newRoot: false);
+    }
+
+    internal void Close(ViewHandle handle)
+    {
+        RequireOwner(handle);
+        if (handle.State == ViewState.Active && !HasClosedAncestor(_mounted[handle]))
+            handle.State = ViewState.Closed;
+    }
+
+    internal PlacementChange? PrepareRemove(ViewHandle handle)
+    {
+        RequireOwner(handle);
+        if (handle.State == ViewState.Removed)
+            return null;
+
+        var target = _mounted[handle];
+        if (HasClosedAncestor(target))
+            throw new InvalidOperationException("The view is inside a closed group.");
+
+        var parentItems = target.Parent is { } parent ? WithoutChild(parent.Items, target) : [];
+        return new PlacementChange(this, target, parentItems, [], [], [], PlacementOperation.Remove);
+    }
+
+    public void Dispose()
+    {
+        foreach (var view in _mounted.Values)
+        {
+            view.Handle.State = ViewState.Removed;
+            view.Items = [];
+        }
+
+        _mounted.Clear();
+    }
+
+    private PlacementChange Prepare(MountedView target, IComponent[] components, bool newRoot)
+    {
+        ArgumentNullException.ThrowIfNull(components);
+        var added = new List<MountedView>();
+        if (newRoot)
+            added.Add(target);
+
+        HashSet<ViewHandle> seen = new(ReferenceEqualityComparer.Instance);
+        HashSet<ViewHandle> ancestors = new(ReferenceEqualityComparer.Instance);
+        for (var ancestor = target; ancestor is not null; ancestor = ancestor.Parent)
+            ancestors.Add(ancestor.Handle);
+
+        var items = BuildItems(components, target);
+        ComponentDescription[] snapshot = [.. Describe(items)];
+        var dropped = ChildViews(target.Items).Where(child => !seen.Contains(child.Handle)).ToArray();
+        var operation = newRoot ? PlacementOperation.Show : PlacementOperation.Update;
+        var change = new PlacementChange(this, target, items, [.. added], dropped, snapshot, operation);
+        Reserve(added);
+        return change;
+
+        ImmutableArray<ViewItem> BuildItems(IReadOnlyList<IComponent> content, MountedView parent)
+        {
+            var result = ImmutableArray.CreateBuilder<ViewItem>(content.Count);
+            foreach (var component in content)
+            {
+                result.Add(component switch
+                {
+                    View view => new ViewItem.ChildView(BuildView(view, parent)),
+                    StagesDisplay stages => new ViewItem.Container(stages.DescribeWithStages(new PortableValue.Sequence([])),
+                        "stages", BuildItems(stages.Stages, parent)),
+                    Help help => new ViewItem.Container(help.DescribeWithSections(new PortableValue.Sequence([])),
+                        "sections", BuildItems(help.Sections, parent)),
+                    Section section => new ViewItem.Container(section.DescribeWithChildren(new PortableValue.Sequence([])),
+                        "children", BuildItems(section.Children, parent)),
+                    null => throw new ArgumentException("Expected a non-null component.", nameof(components)),
+                    _ => new ViewItem.Component(BoundDescriptions.RefreshStale(component.ToDescription()))
+                });
+            }
+            return result.MoveToImmutable();
+        }
+
+        MountedView BuildView(View view, MountedView parent)
+        {
+            var handle = view.Handle;
+            if (ancestors.Contains(handle))
+                throw new ArgumentException("A view cannot contain itself or an ancestor.", nameof(components));
+            if (!seen.Add(handle))
+                throw new ArgumentException("A view cannot occupy two positions in one placement.", nameof(components));
+
+            if (handle.Owner is { } previousOwner)
+            {
+                if (previousOwner == owner && _mounted.TryGetValue(handle, out var retained) && retained.Parent == parent)
+                    return retained;
+                throw new ArgumentException("A placed view cannot move to a different group or session.", nameof(components));
+            }
+
+            var mounted = new MountedView(handle, parent);
+            added.Add(mounted);
+            ancestors.Add(handle);
+            mounted.Items = BuildItems(view.InitialContent, mounted);
+            ancestors.Remove(handle);
+            return mounted;
+        }
+    }
+
+    private static void Reserve(List<MountedView> added)
+    {
+        if (added.Count == 0)
+            return;
+        lock (ReservationsLock)
+        {
+            foreach (var view in added)
+            {
+                if (view.Handle.Owner is not null || Reservations.Contains(view.Handle))
+                    throw new ArgumentException("A view is already placed or reserved by another session.");
+            }
+
+            foreach (var view in added)
+                Reservations.Add(view.Handle);
+        }
+    }
+
+    private static void Release(MountedView[] added)
+    {
+        if (added.Length == 0)
+            return;
+        lock (ReservationsLock)
+        {
+            foreach (var view in added)
+                Reservations.Remove(view.Handle);
+        }
+    }
+
+    // Only the owning session publishes here, after the candidate has been presented.
+    private void Publish(MountedView target, ImmutableArray<ViewItem> items,
+        MountedView[] added, MountedView[] dropped)
+    {
+        foreach (var invalidated in dropped)
+            Invalidate(invalidated);
+
+        target.Items = items;
+
+        if (added.Length == 0)
+            return;
+
+        foreach (var current in added)
+            _mounted.Add(current.Handle, current);
+
+        lock (ReservationsLock)
+        {
+            foreach (var current in added)
+                current.Handle.Bind(owner);
+        }
+    }
+
+    private void PublishRemoval(MountedView target, ImmutableArray<ViewItem> parentItems)
+    {
+        if (target.Parent is { } parent)
+            parent.Items = parentItems;
+
+        Invalidate(target);
+    }
+
+    private void RequireOwner(ViewHandle handle)
+    {
+        ArgumentNullException.ThrowIfNull(handle);
+        if (handle.Owner != owner)
+            throw new InvalidOperationException("The view does not belong to this session.");
+    }
+
+    private static bool HasClosedAncestor(MountedView target)
+    {
+        for (var ancestor = target.Parent; ancestor is not null; ancestor = ancestor.Parent)
+        {
+            if (ancestor.Handle.State == ViewState.Closed)
+                return true;
+        }
+
+        return false;
+    }
+
+    private void Invalidate(MountedView target)
+    {
+        foreach (var child in ChildViews(target.Items))
+            Invalidate(child);
+
+        target.Items = [];
+        target.Handle.State = ViewState.Removed;
+        _mounted.Remove(target.Handle);
+    }
+
+    private static IEnumerable<MountedView> ChildViews(ImmutableArray<ViewItem> items)
+    {
+        foreach (var item in items)
+        {
+            if (item is ViewItem.ChildView child)
+                yield return child.View;
+            if (item is ViewItem.Container container)
+            {
+                foreach (var nested in ChildViews(container.Items))
+                    yield return nested;
+            }
+        }
+    }
+
+    private static ImmutableArray<ViewItem> WithoutChild(ImmutableArray<ViewItem> items, MountedView target)
+    {
+        var retained = ImmutableArray.CreateBuilder<ViewItem>(items.Length);
+        foreach (var item in items)
+        {
+            if (item is ViewItem.ChildView child && child.View == target)
+                continue;
+            retained.Add(item is ViewItem.Container container
+                ? container with { Items = WithoutChild(container.Items, target) } : item);
+        }
+        return retained.ToImmutable();
+    }
+
+    internal enum PlacementOperation { Show, Update, Remove }
+
+    /// <summary>Stages an update against the mounted view tree until presentation succeeds.</summary>
+    /// <remarks>Dispose without committing releases any new handle reservations.</remarks>
+    internal sealed class PlacementChange(
+        MountedViews views, MountedView target, ImmutableArray<ViewItem> items,
+        MountedView[] added, MountedView[] dropped, ComponentDescription[] snapshot,
+        PlacementOperation operation) : IDisposable
+    {
+        private bool _finished;
+        internal ViewHandle Handle => target.Handle;
+        internal ViewHandle RootHandle
+        {
+            get
+            {
+                var root = target;
+                while (root.Parent is { } parent)
+                    root = parent;
+                return root.Handle;
+            }
+        }
+
+        internal ComponentDescription[] Snapshot { get; } = snapshot;
+
+        internal ComponentDescription[] SnapshotRegion(IReadOnlyCollection<ViewHandle> regionRoots,
+            Func<ViewHandle, ComponentDescription, bool, ComponentDescription>? project = null)
+        {
+            CheckPending();
+            return views.SnapshotRegion(regionRoots, this, project);
+        }
+
+        internal MountedView? StagedRoot(ViewHandle handle) =>
+            operation == PlacementOperation.Show && handle == Handle ? target : null;
+
+        internal bool Excludes(MountedView view) => operation == PlacementOperation.Remove && view == target;
+
+        internal ImmutableArray<ViewItem> ItemsFor(MountedView view) =>
+            operation != PlacementOperation.Remove && view == target ? items : view.Items;
+
+        internal void Commit()
+        {
+            CheckPending();
+            try
+            {
+                if (operation == PlacementOperation.Remove)
+                    views.PublishRemoval(target, items);
+                else
+                    views.Publish(target, items, added, dropped);
+            }
+            finally
+            {
+                Dispose();
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_finished)
+                return;
+
+            Release(added);
+            _finished = true;
+        }
+
+        private void CheckPending()
+        {
+            if (_finished)
+                throw new InvalidOperationException("The placement change is no longer pending.");
+        }
+    }
+}
+
+internal sealed class MountedView(ViewHandle handle, MountedView? parent)
+{
+    internal ViewHandle Handle { get; } = handle;
+    internal MountedView? Parent { get; } = parent;
+    internal ImmutableArray<ViewItem> Items { get; set; } = [];
+}
+
+internal abstract record ViewItem
+{
+    internal sealed record Component(ComponentDescription Description) : ViewItem;
+    internal sealed record ChildView(MountedView View) : ViewItem;
+    internal sealed record Container(ComponentDescription Shell, string ChildField, ImmutableArray<ViewItem> Items) : ViewItem;
+}

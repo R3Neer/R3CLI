@@ -1,0 +1,257 @@
+using R3Cli;
+
+internal static partial class ContractCases
+{
+    internal static void ReservedHandlesAndRetainedViews()
+    {
+        using var writer = new StringWriter();
+        using var scope = Output.Use(writer);
+        var leaf = new View("Leaf initial");
+        var group = new View(new IComponent[] { leaf });
+        var reserved = group.Handle;
+        var leafHandle = leaf.Handle;
+
+        Check(ReferenceEquals(reserved, group.Handle), "View must reserve a stable handle at construction.");
+        Check(!ReferenceEquals(reserved, leafHandle), "Each explicit View reserves its own identity.");
+        Reject(() => leafHandle.Update("Too early"), "A handle cannot update before Show.");
+        Check(writer.ToString().Length == 0, "Construction and a rejected update must not print.");
+
+        var root = group.Show();
+        Check(!ReferenceEquals(root, reserved), "Show returns a separate root handle.");
+        Check(ReferenceEquals(reserved, group.Handle), "Show must mount the reserved handle.");
+        Check(ReferenceEquals(leafHandle, leafHandle.Update("Leaf current")), "Update returns its handle.");
+
+        var before = writer.GetStringBuilder().Length;
+        var updatedRoot = root.Update(new IComponent[] { new Text("New heading"), group });
+        Check(ReferenceEquals(root, updatedRoot), "Updating the root must retain its identity.");
+        var snapshot = writer.ToString()[before..];
+        Contains(snapshot, "New heading");
+        Contains(snapshot, "Leaf current");
+        Excludes(snapshot, "Leaf initial");
+        Check(ReferenceEquals(leafHandle, leaf.Handle), "Retaining the group preserves descendant handles.");
+    }
+
+    internal static void ViewsInsideSections()
+    {
+        using var writer = new StringWriter();
+        using var scope = Output.Use(writer);
+        var nested = new View("Nested initial");
+        var section = new Section("Container", new IComponent[] { nested });
+        var root = Output.Show(new IComponent[] { section });
+
+        Contains(writer.ToString(), "Container");
+        Contains(writer.ToString(), "Nested initial");
+        var handle = nested.Handle;
+        Check(ReferenceEquals(handle, handle.Update("Nested current")), "The View under Section must be mounted.");
+
+        var before = writer.GetStringBuilder().Length;
+        root.Update(new IComponent[] { section });
+        var snapshot = writer.ToString()[before..];
+        Contains(snapshot, "Container");
+        Contains(snapshot, "Nested current");
+        Excludes(snapshot, "Nested initial");
+
+        root.Update("Without the section");
+        var committed = writer.ToString();
+        Reject(() => handle.Update("Discarded child"), "Dropping the section invalidates its nested View.");
+        Check(writer.ToString() == committed, "A removed nested handle must not write.");
+    }
+
+    internal static void DiscardingAndRemovingDescendants()
+    {
+        using var writer = new StringWriter();
+        using var scope = Output.Use(writer);
+        var discardedLeaf = new View("Discarded leaf");
+        var discarded = new View(new IComponent[] { discardedLeaf });
+        var retainedLeaf = new View("Retained leaf");
+        var retained = new View(new IComponent[] { retainedLeaf });
+        var root = Output.Show(new IComponent[] { discarded, retained });
+
+        root.Update(new IComponent[] { retained });
+        var snapshot = writer.ToString();
+        Reject(() => discarded.Handle.Update("Cannot update the discarded View"), "Discarded View still mounted.");
+        Reject(() => discardedLeaf.Handle.Update("Cannot update a discarded descendant"), "Dropped subtree remains active.");
+        Reject(() => discarded.Show(), "A discarded View cannot start a second placement lifetime.");
+        Check(writer.ToString() == snapshot, "Discarded View operations must not write.");
+
+        retainedLeaf.Handle.Update("Retained descendant current");
+        Contains(writer.ToString(), "Retained descendant current");
+        snapshot = writer.ToString();
+        retained.Handle.Remove();
+        retained.Handle.Remove();
+        Reject(() => retained.Handle.Update("Cannot update a removed View"), "Removed View still mounted.");
+        Reject(() => retainedLeaf.Handle.Update("Cannot update a removed descendant"), "Removed subtree remains active.");
+        Check(writer.ToString() == snapshot, "Stable Remove preserves already emitted text and writes no replacement.");
+    }
+
+    internal static void ClosingFreezesSubtree()
+    {
+        using var writer = new StringWriter();
+        using var scope = Output.Use(writer);
+        var frozenLeaf = new View("Frozen leaf initial");
+        var frozen = new View(new IComponent[] { new Text("Frozen group"), frozenLeaf });
+        var live = new View("Live sibling initial");
+        var root = Output.Show(new IComponent[] { frozen, live });
+
+        frozenLeaf.Handle.Update("Frozen leaf current");
+        var snapshot = writer.ToString();
+        frozen.Handle.Close();
+        frozen.Handle.Close();
+        Reject(() => frozen.Handle.Update("Cannot change a closed View"), "Closed View allowed an update.");
+        Reject(() => frozenLeaf.Handle.Update("Cannot change a frozen descendant"), "Closed subtree allowed an update.");
+        Check(writer.ToString() == snapshot, "Close must freeze without replacing the displayed content.");
+
+        live.Handle.Update("Live sibling current");
+        var before = writer.GetStringBuilder().Length;
+        root.Update(new IComponent[] { live, frozen });
+        var reordered = writer.ToString()[before..];
+        Contains(reordered, "Frozen leaf current");
+        Excludes(reordered, "Frozen leaf initial");
+        Contains(reordered, "Live sibling current");
+        Check(reordered.IndexOf("Live sibling current", StringComparison.Ordinal) <
+              reordered.IndexOf("Frozen leaf current", StringComparison.Ordinal),
+              "An active ancestor can move a retained closed group without changing its content.");
+
+        snapshot = writer.ToString();
+        frozen.Handle.Remove();
+        Reject(() => frozenLeaf.Handle.Update("Removed frozen descendant"), "A removed closed descendant still accepts updates.");
+        Check(writer.ToString() == snapshot, "Removing a closed group in stable output preserves history.");
+    }
+
+    internal static void DuplicatePlacementAndCycles()
+    {
+        using var writer = new StringWriter();
+        using var scope = Output.Use(writer);
+        var duplicate = new View("Duplicate candidate");
+        var wrapper = new View(new IComponent[] { duplicate });
+
+        Reject(
+            () => Output.Show(new IComponent[] { new Text("Do not write invalid Show"), wrapper, duplicate }),
+            "A fresh View appeared twice in one Show.");
+        Check(writer.ToString().Length == 0, "Duplicate placement must fail before writing earlier content.");
+
+        var mountedRoot = wrapper.Show();
+        var otherRoot = Output.Show("Other root");
+        var snapshot = writer.ToString();
+        Reject(
+            () => otherRoot.Update(new IComponent[] { new Text("Do not write invalid Update"), duplicate }),
+            "A mounted View was moved to a different root.");
+        Reject(
+            () => duplicate.Handle.Update(new IComponent[] { new Text("Do not write the cycle"), wrapper }),
+            "An ancestor View was accepted within its own descendant.");
+        Check(writer.ToString() == snapshot, "Rejected updates must leave stable output unchanged.");
+
+        duplicate.Handle.Update("Mounted child after failure");
+        Contains(writer.ToString(), "Mounted child after failure");
+        otherRoot.Update("Other root after failure");
+        Contains(writer.ToString(), "Other root after failure");
+        mountedRoot.Close();
+    }
+
+    internal static void NestedScopesAndHandleOwnership()
+    {
+        using var outerWriter = new StringWriter();
+        using var innerWriter = new StringWriter();
+        RejectWithoutScope(() => Output.Show("No default scope"));
+
+        using var outer = Output.Use(outerWriter);
+        var outerView = new View("Outer initial");
+        var outerRoot = outerView.Show();
+        ViewHandle innerRoot;
+        using (var inner = Output.Use(innerWriter))
+        {
+            innerRoot = Output.Show("Inner initial");
+            Reject(() => outer.Dispose(), "Out-of-order Dispose must be rejected.");
+            Output.Show("Inner still active after rejected dispose");
+            Contains(innerWriter.ToString(), "Inner still active");
+            Excludes(outerWriter.ToString(), "Inner still active");
+
+            var previousInner = innerWriter.ToString();
+            outerView.Handle.Update("Outer handle from inner scope");
+            Contains(outerWriter.ToString(), "Outer handle from inner scope");
+            Check(innerWriter.ToString() == previousInner, "Changing the default cannot retarget an existing handle.");
+
+            var previousOuter = outerWriter.ToString();
+            Reject(
+                () => Output.Show(new IComponent[] { new Text("Do not write foreign View"), outerView }),
+                "The same View was accepted in a second session.");
+            Check(innerWriter.ToString() == previousInner, "Cross-session Show leaked into the inner writer.");
+            Check(outerWriter.ToString() == previousOuter, "Cross-session Show modified the original writer.");
+        }
+
+        var closedInner = innerWriter.ToString();
+        Reject(() => innerRoot.Update("Cannot revive disposed session"), "A disposed handle stayed writable.");
+        Check(innerWriter.ToString() == closedInner, "Updating a disposed handle must not write.");
+
+        Output.Show("Outer scope restored");
+        Contains(outerWriter.ToString(), "Outer scope restored");
+        Excludes(innerWriter.ToString(), "Outer scope restored");
+        outer.Dispose();
+        outer.Dispose();
+
+        var closedOuter = outerWriter.ToString();
+        Reject(() => outerRoot.Update("Cannot write to disposed outer"), "A disposed outer handle stayed writable.");
+        RejectWithoutScope(() => Output.Show("Default scope removed"));
+        Check(outerWriter.ToString() == closedOuter, "Disposal must not append text.");
+        outerWriter.WriteLine("Caller still owns the writer");
+        Contains(outerWriter.ToString(), "Caller still owns the writer");
+    }
+
+    internal static void ConcurrentPlacementHasOneWinner()
+    {
+        var shared = new View("Shared placement");
+        using var start = new Barrier(2);
+        using var finished = new Barrier(2);
+        var first = Task.Factory.StartNew(AttemptPlacement, TaskCreationOptions.LongRunning);
+        var second = Task.Factory.StartNew(AttemptPlacement, TaskCreationOptions.LongRunning);
+        Task.WaitAll(first, second);
+
+        var results = new[] { first.Result, second.Result };
+        Check(results.Count(result => result.Placed) == 1, "Exactly one session must place a shared View.");
+        Contains(results.Single(result => result.Placed).Output, "Shared placement");
+        Check(results.Single(result => !result.Placed).Output.Length == 0,
+              "The losing session must not write.");
+
+        (bool Placed, string Output) AttemptPlacement()
+        {
+            using var writer = new StringWriter();
+            using var scope = Output.Use(writer);
+            Check(start.SignalAndWait(TimeSpan.FromSeconds(10)), "The other placement attempt did not start.");
+            var placed = false;
+            try
+            {
+                shared.Show();
+                placed = true;
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+            {
+                // The losing attempt is a placement error.
+            }
+            Check(finished.SignalAndWait(TimeSpan.FromSeconds(10)), "The other placement attempt did not finish.");
+            return (placed, writer.ToString());
+        }
+    }
+
+    internal static void FailedWriteLeavesViewAvailable()
+    {
+        var view = new View("Place after I/O failure");
+        using (var unwritable = new RefusingWriter())
+        using (Output.Use(unwritable))
+        {
+            try
+            {
+                view.Show();
+                throw new Exception("Show must propagate the writer failure.");
+            }
+            catch (IOException)
+            {
+                Check(unwritable.GetStringBuilder().Length == 0, "The fixture must fail before writing.");
+            }
+        }
+
+        using var writer = new StringWriter();
+        using var scope = Output.Use(writer);
+        view.Show();
+        Contains(writer.ToString(), "Place after I/O failure");
+    }
+}

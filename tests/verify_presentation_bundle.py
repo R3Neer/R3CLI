@@ -1,19 +1,18 @@
 """Verify the assembled R3CLI bundle from an isolated, offline installation."""
 
 import argparse
-from contextlib import contextmanager
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
+from contextlib import contextmanager
+from hashlib import sha256
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
-import xml.etree.ElementTree as ET
 from zipfile import ZipFile
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = (
@@ -75,8 +74,11 @@ def prepare_fixtures(installation):
     tests.mkdir()
     for name in SUITES:
         shutil.copy2(ROOT / "tests" / name, tests / name)
+    shutil.copytree(ROOT / "tests" / "presentation_acceptance", tests / "presentation_acceptance",
+                    ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(ROOT / "docs" / "schemas", installation / "docs" / "schemas")
-    shutil.copy2(ROOT / "global.json", installation / "global.json")
+    for setting in ("global.json", "Directory.Build.props"):
+        shutil.copy2(ROOT / setting, installation / setting)
 
 
 def verify_csharp(installation, dotnet, nuget_source, environment):

@@ -55,14 +55,22 @@ internal static class NuSignatures
 
     private static object Flag(string name, string desc, object? arg, string? abbreviation = null) => new
     {
-        @long = name, @short = abbreviation, arg,
-        required = false, desc,
-        completion = (object?)null, default_value = (object?)null
+        @long = name,
+        @short = abbreviation,
+        arg,
+        required = false,
+        desc,
+        completion = (object?)null,
+        default_value = (object?)null
     };
 
     private static object Position(string name, string desc) => new
     {
-        name, desc, shape = "Any",
-        completion = (object?)null, var_id = (object?)null, default_value = (object?)null
+        name,
+        desc,
+        shape = "Any",
+        completion = (object?)null,
+        var_id = (object?)null,
+        default_value = (object?)null
     };
 }

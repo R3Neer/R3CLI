@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using R3Cli;
+using R3Cli.Data;
 
 namespace R3Cli.Bridge;
 
