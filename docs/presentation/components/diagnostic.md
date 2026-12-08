@@ -92,6 +92,34 @@ new Diagnostic(DiagnosticLevel.Error,
     .Show();
 ```
 
+## JSON representation
+
+Schema definitions for [`diagnostic`](../../schemas/presentation-component-v1.schema.json#/$defs/diagnostic).
+
+The `diagnostic` kind carries `level`, `code` and `message`. Optional `details` is text and optional `recovery` is an inline component description. Use `info`, `success`, `warning` or `error` for the level.
+
+```csharp
+string json = new Diagnostic(
+    DiagnosticLevel.Error, "Project.RootNotFound", "Project folder missing.",
+    recovery: new Command("modpack config set root D:/Projects")).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "diagnostic",
+    "level": "error",
+    "code": "Project.RootNotFound",
+    "message": "Project folder missing.",
+    "recovery": {
+      "kind": "command",
+      "text": "modpack config set root D:/Projects"
+    }
+  }
+}
+```
+
 ## Structured data
 
 Level, Code, Message, Details and Recovery remain separate fields. Code can identify a DiagnosticHelp page through --explain. The component does not choose stdout/stderr or an exit code. Domain result payloads and execution-boundary exception conversion belong to the command/integration system; never reconstruct them from printed text.

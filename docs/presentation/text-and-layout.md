@@ -38,7 +38,17 @@ Colours resolve through [[docs/configuration/built-in-themes|Built-in themes]] a
 
 ### Wrapping and narrow output
 
-Prefer word breaks, then wrap overlong words at grapheme boundaries. Do not silently truncate or add ellipses. Reduce decoration, indentation and padding before losing content. A grapheme wider than the complete available width gets a visible escapable representation that can itself wrap.
+Apply automatic wrapping at the available cell width. Prefer natural break opportunities and move the next whole span up to the next natural break to a new row when it fits there. Style boundaries do not create break opportunities. If a soft break uses a run of ordinary spaces between pieces of text, consume the first U+0020 and preserve the remaining spaces at the start of the continuation. Preserve explicit line breaks, intentional indentation and literal block content according to their own rules. Generated padding follows its owner.
+
+Reduce generated decoration, indentation and padding at narrow widths. Release a prefix preference if its protected beginning cannot fit in a full row. If a span still exceeds a full row, cut between complete graphemes. A delimiter moves whole to a new row if it fits there and can fold at grapheme boundaries if it is itself too wide. A grapheme wider than a full row gets a visible escaped representation that can itself wrap. Avoid silent truncation and implicit ellipses.
+
+### Prefixes and delimiters
+
+The owner of a prefix, body and optional suffix declares its structure through the internal affix contract. Prefer to keep a prefix with the beginning of the body's first span up to a natural break. Respect explicit breaks even inside a group. For short syntax pieces that prefer a whole placement, try the remainder of the current row and then a full fresh row. If neither fits, compose the body normally. Place the suffix in the space left by the completed body or on the next row. Earlier cuts stay fixed. Nested groups use the same rules in the same flow, so closing delimiters may land on separate rows.
+
+For a specimen with opening and closing angle brackets, at four cells `<abc>` becomes `<abc` followed by `>`. At three cells `<a bc>` becomes `<a` followed by `bc>`. At two cells it becomes `<a`, `bc`, `>`. These examples illustrate the generic affix rules.
+
+### Width fallbacks
 
 A known zero width emits no presentation. An unknown width uses a reference of 80 cells.
 
@@ -74,13 +84,19 @@ Section root with nested sections uses ═; level two and a flat root use ─; l
 
 Tree uses one consistent light box-drawing family: │, ─, ├ and └. Each normal level occupies four cells; retain ancestor continuations on wrapped node lines. Unicode/ASCII selection changes characters without changing the underlying structure.
 
+## Text alignment
+
+A standalone Text, Subtext, or ColoredText and a complete Line use `presentation.text.alignment`, which defaults to `left`. A local `With(Alignment.Center)` or other valid choice takes precedence. An inline child participates in its containing flow and the container governs alignment. Left, center, right and justify are valid for text. Tables resolve their own independent alignment rules.
+
+Apply alignment after cutting. Justification distributes extra cells between eligible word gaps on intermediate rows created by automatic wrapping. Keep the final row of each logical line left-aligned. Rows without eligible gaps stay left-aligned. Exclude literal spacing, structural indentation and TabLeader fill from justification.
+
 ## Alignment padding
 
 [[docs/presentation/components/tab-leader|TabLeader]] measures the complete preceding logical prefix in cells, excluding structural indentation. It fills to a target using spaces or whole fitting pattern graphemes, then fills leftover cells with spaces. Reaching or exceeding the target adds at least one ordinary space. Padding, including trailing spaces, is retained; only Separator uses generated-rule trailing-space trimming. A TabLeader can be inline inside Line or supplied as the separator of Field.
 
 ## Configuration boundary
 
-[[docs/configuration/toml|TOML]] owns colour, character and motion preferences and complete-response spacing. There are no per-component margin, indentation, bar-width, padding or frame-cadence settings in the initial schema.
+[[docs/configuration/toml|TOML]] owns text alignment defaults, colour, character and motion preferences, and complete-response spacing. There are no per-component margin, indentation, bar-width, padding or frame-cadence settings in the initial schema.
 
 ## Example
 
@@ -91,4 +107,4 @@ Output.Show(
     new LiteralBlock("Name    Status\ndemo    ready"));
 ```
 
-The first argument joins two inline pieces. BlankLine is a separate block, never an item in Line. The literal block retains its explicit line break, shares one background rectangle and requests a lower margin only if later content follows.
+The first argument joins two inline pieces. The shared contracts and row positions are specified in [[docs/presentation/architecture/measurement-and-composition|Measurement and composition]]. BlankLine is a separate block, never an item in Line. The literal block retains its explicit line break, shares one background rectangle and requests a lower margin only if later content follows.

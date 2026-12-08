@@ -1,0 +1,437 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:r3cli:adapter-session:v1",
+  "title": "R3CLI adapter session protocol v1",
+  "description": "One UTF-8 JSON object per line. This schema validates one message. Direction, ordering, correlation and handle lifetime are session rules.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/response"
+    }
+  ],
+  "$defs": {
+    "request-id": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "handle": {
+      "type": "string",
+      "minLength": 1
+    },
+    "open-request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/request-id"
+        },
+        "op": {
+          "const": "open"
+        },
+        "output": {
+          "const": "stderr"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "op",
+        "output"
+      ],
+      "additionalProperties": false
+    },
+    "open-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/request-id"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "const": "open"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "show-request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/request-id"
+        },
+        "op": {
+          "const": "show"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:r3cli:component-input:v1"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "op",
+        "inputs"
+      ],
+      "additionalProperties": false
+    },
+    "show-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/request-id"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "const": "show"
+        },
+        "handle": {
+          "$ref": "#/$defs/handle"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "op",
+        "handle"
+      ],
+      "additionalProperties": false
+    },
+    "update-request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/request-id"
+        },
+        "op": {
+          "const": "update"
+        },
+        "handle": {
+          "$ref": "#/$defs/handle"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:r3cli:component-input:v1"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "op",
+        "handle",
+        "inputs"
+      ],
+      "additionalProperties": false
+    },
+    "update-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/request-id"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "const": "update"
+        },
+        "handle": {
+          "$ref": "#/$defs/handle"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "op",
+        "handle"
+      ],
+      "additionalProperties": false
+    },
+    "close-request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/request-id"
+        },
+        "op": {
+          "const": "close"
+        },
+        "handle": {
+          "$ref": "#/$defs/handle"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "op",
+        "handle"
+      ],
+      "additionalProperties": false
+    },
+    "close-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/request-id"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "const": "close"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "remove-request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/request-id"
+        },
+        "op": {
+          "const": "remove"
+        },
+        "handle": {
+          "$ref": "#/$defs/handle"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "op",
+        "handle"
+      ],
+      "additionalProperties": false
+    },
+    "remove-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/request-id"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "const": "remove"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "close-session-request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/request-id"
+        },
+        "op": {
+          "const": "close-session"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "close-session-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/request-id"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "const": "close-session"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "error-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/request-id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ok": {
+          "const": false
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9]*(?:\\.[A-Za-z][A-Za-z0-9]*)+$"
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^(?:/(?:[^~/]|~[01])*)*$"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "error"
+      ],
+      "additionalProperties": false
+    },
+    "request": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/open-request"
+        },
+        {
+          "$ref": "#/$defs/show-request"
+        },
+        {
+          "$ref": "#/$defs/update-request"
+        },
+        {
+          "$ref": "#/$defs/close-request"
+        },
+        {
+          "$ref": "#/$defs/remove-request"
+        },
+        {
+          "$ref": "#/$defs/close-session-request"
+        }
+      ]
+    },
+    "response": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/open-response"
+        },
+        {
+          "$ref": "#/$defs/show-response"
+        },
+        {
+          "$ref": "#/$defs/update-response"
+        },
+        {
+          "$ref": "#/$defs/close-response"
+        },
+        {
+          "$ref": "#/$defs/remove-response"
+        },
+        {
+          "$ref": "#/$defs/close-session-response"
+        },
+        {
+          "$ref": "#/$defs/error-response"
+        }
+      ]
+    }
+  }
+}

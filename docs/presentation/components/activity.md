@@ -91,3 +91,46 @@ Output.Show(
     new Activity(new ColoredText("Custom body colour.", "#E879F9")),
     new Activity(new Subtext("Additional details.")));
 ```
+
+## JSON representation
+
+Schema definitions for [`activity`](../../schemas/presentation-component-v1.schema.json#/$defs/activity).
+
+The `activity` kind carries a nested `body` description. `ColoredActivity` uses the same message kind and a `colored-text` body with inherited colour. Explicit body colours and Subtext remain visible in the body description.
+
+```csharp
+string json = new Activity("Checking package metadata.").ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "activity",
+    "body": {
+      "kind": "text",
+      "text": "Checking package metadata."
+    }
+  }
+}
+```
+
+```csharp
+string json = new ColoredActivity("Checking package metadata.").ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "activity",
+    "body": {
+      "kind": "colored-text",
+      "text": "Checking package metadata.",
+      "colour": {
+        "mode": "inherit"
+      }
+    }
+  }
+}
+```

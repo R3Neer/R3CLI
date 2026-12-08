@@ -64,3 +64,22 @@ Output.Show(
     new BlankLine(),
     "After");
 ```
+
+## JSON representation
+
+Schema definitions for [`blank-line`](../../schemas/presentation-component-v1.schema.json#/$defs/blank-line).
+
+The `blank-line` kind carries no fields. An explicit blank line survives as a component in its parent's ordered content.
+
+```csharp
+string json = new BlankLine().ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "blank-line"
+  }
+}
+```

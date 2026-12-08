@@ -70,3 +70,24 @@ Shared wrapping, Unicode and control handling are defined in [[docs/presentation
 ```csharp
 new Banner("ModpackTools 5.0.0", new Symbol("═")).Show();
 ```
+
+## JSON representation
+
+Schema definitions for [`banner`](../../schemas/presentation-component-v1.schema.json#/$defs/banner).
+
+The `banner` kind carries `title` and an optional `symbol` shared by both rules. Omission selects the built-in pattern. The available width sets the repeats.
+
+```csharp
+string json = new Banner("ModpackTools", new Symbol("═")).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "banner",
+    "title": "ModpackTools",
+    "symbol": "═"
+  }
+}
+```

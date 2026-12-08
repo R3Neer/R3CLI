@@ -23,11 +23,11 @@ Use Spectre.Console internally for rendering and terminal detection, with R3CLI-
 
 ### Rendering boundary
 
-Project accepted descriptions into internal Spectre IRenderable objects or styled segments. Public IComponent does not inherit IRenderable. Spectre types remain absent from public signatures and portable adapter values. Use an instance configured for the borrowed TextWriter, rather than relying on Spectre's process-wide static console. Do not transfer writer ownership to the rendering session.
+Feed finalized rows to one internal Spectre IRenderable for styled output and write directly to the selected TextWriter for plain output. Use an instance configured for the selected destination. The caller retains ownership of a supplied writer. Spectre types stay internal. See [[docs/presentation/architecture/static-rendering|Static rendering]] for the projection contract and isolated verification.
 
-Prefer existing text/layout primitives when they satisfy the documented result. Adapt or supply custom renderables for pattern separators, TabLeader, local LiteralBlock geometry, table rules/alignment, narrow-width fallbacks and collapsed margins. Preserve literal text: do not send arbitrary strings through markup overloads. For example, Spectre 0.57.2's string TableColumn constructor creates Markup with ellipsis, which is not our literal-header/wrapping contract.
+R3CLI layout resolves pattern separators, TabLeader, local LiteralBlock geometry, table rules and alignment, narrow-width fallbacks and collapsed margins before emission. Spectre receives literal text with styles and explicit line breaks.
 
-Capture conversions and consumer callback results at their specified boundary. Measurement and repaint may traverse the internal renderable repeatedly without rerunning consumer callbacks or converting original values again. Retain original domain values separately; styled segments are not a serialization model. Spectre's cell measurement is reusable infrastructure, not a substitute for verifying grapheme handling, terminal/font behavior and all shared layout invariants.
+Capture conversions and consumer callback results at their specified boundary. Measurement and repaint may traverse the internal renderable repeatedly without rerunning consumer callbacks or converting original values again. Retain original domain values separately; structured output uses its own projection. Spectre's cell measurement is reusable infrastructure, not a substitute for verifying grapheme handling, terminal/font behavior and all shared layout invariants.
 
 ### Sessions and live regions
 
@@ -48,7 +48,7 @@ Before accepting the integration, verify independently redirected stdout/stderr,
 ## Example
 
 ```csharp
-using var scope = Output.Use(Console.Error);
+using var scope = Output.Use(StandardChannel.Stderr);
 var details = new View(new Field("Files", 12));
 var report = Output.Show(new Title("Project report"), details);
 details.Handle.Update(new Field("Files", 25));

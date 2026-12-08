@@ -90,9 +90,55 @@ new Line(
     " Resolving dependencies").Show();
 ```
 
+## JSON representation
+
+Schema definitions for [`spinner`](../../schemas/presentation-component-v1.schema.json#/$defs/spinner).
+
+The `spinner` kind carries `source`. A timed source uses `kind: timed` and `intervalMs`; a selected source uses `kind: selected` and `index`. Include `frames` when a custom sequence was supplied as an ordered array of Symbol strings. Omission selects the built-in frame family. A timed description exports its cadence, without its clock or the currently visible frame.
+
+```csharp
+string json = new Spinner(
+    [new Symbol("-"), new Symbol("+")],
+    new TimedFrames(100)).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "spinner",
+    "frames": [
+      "-",
+      "+"
+    ],
+    "source": {
+      "kind": "timed",
+      "intervalMs": 100
+    }
+  }
+}
+```
+
+```csharp
+string json = new Spinner(new SelectedFrame(0)).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "spinner",
+    "source": {
+      "kind": "selected",
+      "index": 0
+    }
+  }
+}
+```
+
 ## Live behavior
 
-Construction starts no clock. While actively shown, temporal selection uses a monotonic clock. Close/Remove stop animation. Stable/no-motion output emits meaningful state rather than every frame. A consumer selector based on work count or connectivity runs where its state lives and supplies SelectedFrame; a non-temporal source does not require elapsed time.
+Construction starts no clock. While actively shown, temporal selection uses a monotonic clock. Close/Remove stop animation. Stable/no-motion output emits meaningful state rather than every frame. A consumer selector based on work count or connectivity runs where its state lives and supplies SelectedFrame. See [[docs/presentation/architecture/motion-and-refresh|Motion and refresh]] for frame selection and scheduling.
 
 ## Customization
 

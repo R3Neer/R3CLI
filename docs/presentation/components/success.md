@@ -89,3 +89,46 @@ Output.Show(
     new Success(new ColoredText("Custom body colour.", "#E879F9")),
     new Success(new Subtext("Additional details.")));
 ```
+
+## JSON representation
+
+Schema definitions for [`success`](../../schemas/presentation-component-v1.schema.json#/$defs/success).
+
+The `success` kind carries a nested `body` description. `ColoredSuccess` uses the same message kind and a `colored-text` body with inherited colour. Explicit body colours and Subtext remain visible in the body description.
+
+```csharp
+string json = new Success("Configuration saved.").ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "success",
+    "body": {
+      "kind": "text",
+      "text": "Configuration saved."
+    }
+  }
+}
+```
+
+```csharp
+string json = new ColoredSuccess("Configuration saved.").ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "success",
+    "body": {
+      "kind": "colored-text",
+      "text": "Configuration saved.",
+      "colour": {
+        "mode": "inherit"
+      }
+    }
+  }
+}
+```

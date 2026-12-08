@@ -89,3 +89,46 @@ Output.Show(
     new Failure(new ColoredText("Custom body colour.", "#E879F9")),
     new Failure(new Subtext("Additional details.")));
 ```
+
+## JSON representation
+
+Schema definitions for [`failure`](../../schemas/presentation-component-v1.schema.json#/$defs/failure).
+
+The `failure` kind carries a nested `body` description. `ColoredFailure` uses the same message kind and a `colored-text` body with inherited colour. Explicit body colours and Subtext remain visible in the body description.
+
+```csharp
+string json = new Failure("The operation could not complete.").ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "failure",
+    "body": {
+      "kind": "text",
+      "text": "The operation could not complete."
+    }
+  }
+}
+```
+
+```csharp
+string json = new ColoredFailure("The operation could not complete.").ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "failure",
+    "body": {
+      "kind": "colored-text",
+      "text": "The operation could not complete.",
+      "colour": {
+        "mode": "inherit"
+      }
+    }
+  }
+}
+```

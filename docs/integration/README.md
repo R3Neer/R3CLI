@@ -9,9 +9,14 @@ R3CLI has a shared C# backend and idiomatic language-facing adapters. Integratio
 ## Contents
 
 - [[docs/integration/build-baseline|Build baseline]] defines C# 15 preview and compiler verification.
-
-- [[docs/integration/adapter-boundaries|Adapter boundaries]] — supported responsibilities, customization and structured data.
+- [[docs/integration/output-destinations|Output destinations]] defines process-channel binding, supplied writers and destination verification.
+- [[docs/integration/adapter-boundaries|Adapter boundaries]] defines responsibilities and scope for consuming components.
+- [[docs/integration/structured-results|Structured results]] defines portable values, result metadata and the versioned JSON envelope.
+- [[docs/integration/semantic-values|Semantic values]] defines C# value contracts, default presentation and native projections.
+- [[docs/integration/component-input|Component input]] defines construction input and presentation replay.
+- [[docs/integration/adapter-session|Adapter session protocol]] defines the bridge messages and Nushell's implicit session.
+- [[docs/integration/adapter-references|Adapter component references]] defines companion documentation for each language.
 
 ## Reading guide
 
-Read Adapter boundaries alongside the component whose values or callbacks an adapter exposes. Backend deployment is addressed in [[docs/questions/native-aot-or-jit|Native AOT or JIT]]. The exact transport and reusable adapter specializations are addressed in [[docs/questions/adapter-transport|Adapter transport]] and [[docs/questions/adapter-derivation|Adapter derivation]].
+Read Adapter boundaries alongside the component whose values or callbacks an adapter exposes. Backend deployment is addressed in [[docs/questions/native-aot-or-jit|Native AOT or JIT]]. The [[docs/integration/adapter-session|session protocol]] defines the common bridge. Reusable adapter specializations remain a separate [[docs/questions/adapter-derivation|derivation decision]].

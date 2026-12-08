@@ -88,6 +88,29 @@ handle.Update(new ActivityDisplay(
 handle.Close();
 ```
 
+## JSON representation
+
+Schema definitions for [`activity-display`](../../schemas/presentation-component-v1.schema.json#/$defs/activity-display).
+
+The `activity-display` kind carries `title` and `state`, with optional `detail`, explicit `spinner` and `diagnostic`. An omitted spinner selects the built-in default when running. The description retains application state and omits the current animation frame.
+
+```csharp
+string json = new ActivityDisplay(
+    "Resolving dependencies", detail: "Checking package metadata").ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "activity-display",
+    "title": "Resolving dependencies",
+    "state": "running",
+    "detail": "Checking package metadata"
+  }
+}
+```
+
 ## Live behavior
 
 The capture shows the initial Show snapshot; the Update control corresponds to the explicit successful replacement in the source. Update by replacing the description, preserving the output handle. Stop animation on terminal states or Close/Remove. The component never schedules dependency resolution or chooses success itself.

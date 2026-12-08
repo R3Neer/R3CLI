@@ -143,7 +143,7 @@ var table = new Table(
          presentation: bytes => $"{bytes / 1024} KiB")],
     row);
 
-using (Output.Use(Console.Error))
+using (Output.Use(StandardChannel.Stderr))
 {
     table.Show();
 }

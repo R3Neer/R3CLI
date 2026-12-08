@@ -60,3 +60,23 @@ Shared wrapping, Unicode and control handling are defined in [[docs/presentation
 ```csharp
 new Title("Project report").Show();
 ```
+
+## JSON representation
+
+Schema definitions for [`title`](../../schemas/presentation-component-v1.schema.json#/$defs/title).
+
+The `title` kind carries the captured title `text`. Its style comes from the title token.
+
+```csharp
+string json = new Title("Project report").ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "title",
+    "text": "Project report"
+  }
+}
+```

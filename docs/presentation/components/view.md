@@ -27,6 +27,7 @@ public sealed class View : IComponent
 {
     public View(params IEnumerable<ComponentInput> content);
     public View(IEnumerable<IComponent> content);
+    public static View Bind<T>(State<T> source, Func<T, IComponent> build);
     public IReadOnlyList<IComponent> InitialContent { get; }
     public ViewHandle Handle { get; }
 }
@@ -84,9 +85,47 @@ summary.Handle.Update(new Field("Files", 25));
 handle.Close();
 ```
 
+## JSON representation
+
+Schema definitions for [`view`](../../schemas/presentation-component-v1.schema.json#/$defs/view).
+
+The `view` kind carries ordered `children` from `InitialContent`. Exporting the description works before or after mounting and carries no handle or session identifier. A mounted snapshot is a separate operation.
+
+```csharp
+var summary = new View(new Field("Files", 12));
+string json = new View(new Title("Project report"), summary).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "view",
+    "children": [
+      {
+        "kind": "title",
+        "text": "Project report"
+      },
+      {
+        "kind": "view",
+        "children": [
+          {
+            "kind": "field",
+            "label": "Files",
+            "text": "12"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
 ## Live behavior
 
-The capture shows the initial Show snapshot. The Update control corresponds to replacing Files 12 with Files 25; Close has no distinct visual appearance and freezes the region. Update can clear an active region with no replacement items. Close stops animation and does not mean success. Remove erases the owned editable region and invalidates descendants, even after Close while the representation remains owned. Repeated known Close/Remove are no-ops; updating a closed/removed handle fails. Neither operation can erase arbitrary terminal history or another application output. See [[docs/presentation/output/README|Output]] for the owner-bound facade.
+Bind creates a View with one bound item. The builder produces ordinary component content from the current state. Rebuilding the item preserves the enclosing View handle. See [[docs/presentation/architecture/bound-content|State and bound content]].
+
+The capture shows the initial Show snapshot. The Update control corresponds to replacing Files 12 with Files 25; Close has no distinct visual appearance and freezes the content. Surrounding layout and terminal width can still change its position or wrapping. Update can clear an active region with no replacement items. Close stops animation and does not mean success. Remove erases the owned editable region and invalidates descendants, even after Close while the representation remains owned. Repeated known Close/Remove are no-ops; updating a closed/removed handle fails. Neither operation can erase arbitrary terminal history or another application output. See [[docs/presentation/output/README|Output]] for the owner-bound facade and [[docs/presentation/architecture/mounted-views|Mounted views and safe repaint]] for the placement model.
 
 ## Additional examples
 

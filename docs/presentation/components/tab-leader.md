@@ -101,3 +101,24 @@ Output.Show(
 ```
 
 The HTML also allows inspecting a target already reached, custom pattern fitting and prefix measurement. Those controls demonstrate the same value contract rather than a separate public rendering API.
+
+## JSON representation
+
+Schema definitions for [`tab-leader`](../../schemas/presentation-component-v1.schema.json#/$defs/tab-leader).
+
+The `tab-leader` kind carries its target `width` and an optional `symbol` pattern. Omitting the symbol selects space padding. The current cell position determines how much of the pattern to draw.
+
+```csharp
+string json = new TabLeader(14, new Symbol(".")).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "tab-leader",
+    "width": 14,
+    "symbol": "."
+  }
+}
+```

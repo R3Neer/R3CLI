@@ -62,6 +62,27 @@ Shared wrapping, Unicode and control handling are defined in [[docs/presentation
 new ProgressBar(completed: 12, total: 40).Show();
 ```
 
+## JSON representation
+
+Schema definitions for [`progress-bar`](../../schemas/presentation-component-v1.schema.json#/$defs/progress-bar).
+
+The `progress-bar` kind carries the integer `completed` and `total` counts. Bar geometry and percentage are derived at presentation time.
+
+```csharp
+string json = new ProgressBar(completed: 12, total: 40).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "progress-bar",
+    "completed": 12,
+    "total": 40
+  }
+}
+```
+
 ## Structured data
 
 Counts remain numbers independent of bar glyphs. Keep the application progress/state model when exporting structured data; do not infer counts from rendered fill.

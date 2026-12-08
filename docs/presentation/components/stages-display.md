@@ -88,6 +88,50 @@ stages.Stages[0].Handle.Update(new ActivityDisplay(
     "Resolve dependencies", state: TaskState.Succeeded));
 ```
 
+## JSON representation
+
+Schema definitions for [`stages-display`](../../schemas/presentation-component-v1.schema.json#/$defs/stages-display).
+
+The `stages-display` kind carries `title` and ordered `stages`, expressed as the stage View descriptions. Export preserves their initial content and explicit task states. Mounted stage updates and handles belong to the session.
+
+```csharp
+string json = new StagesDisplay("Updating project",
+    new ActivityDisplay("Resolve dependencies"),
+    new ActivityDisplay("Download files", state: TaskState.Pending)).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "stages-display",
+    "title": "Updating project",
+    "stages": [
+      {
+        "kind": "view",
+        "children": [
+          {
+            "kind": "activity-display",
+            "title": "Resolve dependencies",
+            "state": "running"
+          }
+        ]
+      },
+      {
+        "kind": "view",
+        "children": [
+          {
+            "kind": "activity-display",
+            "title": "Download files",
+            "state": "pending"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
 ## Live behavior
 
 Show once, then update Stages[index].Handle. A parent removal invalidates child handles. Retained identical child Views preserve identity during parent updates. Close freezes presentation; operation cancellation and success are application responsibilities.

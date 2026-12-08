@@ -60,3 +60,23 @@ Shared wrapping, Unicode and control handling are defined in [[docs/presentation
 ```csharp
 new Command("modpack project list").Show();
 ```
+
+## JSON representation
+
+Schema definitions for [`command`](../../schemas/presentation-component-v1.schema.json#/$defs/command).
+
+The `command` kind carries one `text` field with the captured command spelling. It describes styled text.
+
+```csharp
+string json = new Command("modpack project list").ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "command",
+    "text": "modpack project list"
+  }
+}
+```

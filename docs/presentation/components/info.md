@@ -89,3 +89,46 @@ Output.Show(
     new Info(new ColoredText("Custom body colour.", "#E879F9")),
     new Info(new Subtext("Additional details.")));
 ```
+
+## JSON representation
+
+Schema definitions for [`info`](../../schemas/presentation-component-v1.schema.json#/$defs/info).
+
+The `info` kind carries a nested `body` description. `ColoredInfo` uses the same message kind and a `colored-text` body with inherited colour. Explicit body colours and Subtext remain visible in the body description.
+
+```csharp
+string json = new Info("Using the selected project.").ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "info",
+    "body": {
+      "kind": "text",
+      "text": "Using the selected project."
+    }
+  }
+}
+```
+
+```csharp
+string json = new ColoredInfo("Using the selected project.").ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "info",
+    "body": {
+      "kind": "colored-text",
+      "text": "Using the selected project.",
+      "colour": {
+        "mode": "inherit"
+      }
+    }
+  }
+}
+```

@@ -1,0 +1,1173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:r3cli:presentation-component:v1",
+  "title": "R3CLI presentation component JSON v1",
+  "description": "A versioned export of one built-in R3CLI presentation component and its composition.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "component": {
+      "$ref": "#/$defs/component"
+    }
+  },
+  "required": [
+    "version",
+    "component"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "component": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/activity-display"
+        },
+        {
+          "$ref": "#/$defs/activity"
+        },
+        {
+          "$ref": "#/$defs/banner"
+        },
+        {
+          "$ref": "#/$defs/blank-line"
+        },
+        {
+          "$ref": "#/$defs/command"
+        },
+        {
+          "$ref": "#/$defs/diagnostic"
+        },
+        {
+          "$ref": "#/$defs/failure"
+        },
+        {
+          "$ref": "#/$defs/field"
+        },
+        {
+          "$ref": "#/$defs/help"
+        },
+        {
+          "$ref": "#/$defs/info"
+        },
+        {
+          "$ref": "#/$defs/line"
+        },
+        {
+          "$ref": "#/$defs/literal-block"
+        },
+        {
+          "$ref": "#/$defs/progress-bar"
+        },
+        {
+          "$ref": "#/$defs/progress-display"
+        },
+        {
+          "$ref": "#/$defs/section"
+        },
+        {
+          "$ref": "#/$defs/separator"
+        },
+        {
+          "$ref": "#/$defs/spinner"
+        },
+        {
+          "$ref": "#/$defs/stages-display"
+        },
+        {
+          "$ref": "#/$defs/subtext"
+        },
+        {
+          "$ref": "#/$defs/success"
+        },
+        {
+          "$ref": "#/$defs/tab-leader"
+        },
+        {
+          "$ref": "#/$defs/table"
+        },
+        {
+          "$ref": "#/$defs/text"
+        },
+        {
+          "$ref": "#/$defs/title"
+        },
+        {
+          "$ref": "#/$defs/tree"
+        },
+        {
+          "$ref": "#/$defs/view"
+        },
+        {
+          "$ref": "#/$defs/warning"
+        },
+        {
+          "$ref": "#/$defs/colored-text"
+        },
+        {
+          "$ref": "#/$defs/help-section"
+        },
+        {
+          "$ref": "#/$defs/option-name"
+        },
+        {
+          "$ref": "#/$defs/argument-name"
+        },
+        {
+          "$ref": "#/$defs/syntax-sequence"
+        },
+        {
+          "$ref": "#/$defs/optional"
+        },
+        {
+          "$ref": "#/$defs/repeated"
+        },
+        {
+          "$ref": "#/$defs/alternatives"
+        }
+      ]
+    },
+    "inline-content": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/text"
+        },
+        {
+          "$ref": "#/$defs/subtext"
+        },
+        {
+          "$ref": "#/$defs/colored-text"
+        },
+        {
+          "$ref": "#/$defs/command"
+        },
+        {
+          "$ref": "#/$defs/spinner"
+        },
+        {
+          "$ref": "#/$defs/tab-leader"
+        },
+        {
+          "$ref": "#/$defs/option-name"
+        },
+        {
+          "$ref": "#/$defs/argument-name"
+        },
+        {
+          "$ref": "#/$defs/syntax-sequence"
+        },
+        {
+          "$ref": "#/$defs/optional"
+        },
+        {
+          "$ref": "#/$defs/repeated"
+        },
+        {
+          "$ref": "#/$defs/alternatives"
+        }
+      ]
+    },
+    "message-body": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/text"
+        },
+        {
+          "$ref": "#/$defs/subtext"
+        },
+        {
+          "$ref": "#/$defs/colored-text"
+        }
+      ]
+    },
+    "single-line": {
+      "type": "string",
+      "not": {
+        "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+      }
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "allOf": [
+        {
+          "$ref": "#/$defs/single-line"
+        },
+        {
+          "not": {
+            "pattern": "^ "
+          }
+        }
+      ]
+    },
+    "text-alignment": {
+      "enum": [
+        "left",
+        "center",
+        "right",
+        "justify"
+      ]
+    },
+    "column-alignment": {
+      "enum": [
+        "auto",
+        "left",
+        "center",
+        "right"
+      ]
+    },
+    "colour": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "const": "inherit"
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "const": "literal"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "minLength": 7,
+              "maxLength": 7
+            }
+          },
+          "required": [
+            "mode",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "const": "token"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "mode",
+            "name"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "frame-source": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "timed"
+            },
+            "intervalMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          "required": [
+            "kind",
+            "intervalMs"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "selected"
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          "required": [
+            "kind",
+            "index"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "column": {
+      "type": "object",
+      "properties": {
+        "header": {
+          "$ref": "#/$defs/single-line"
+        },
+        "alignment": {
+          "$ref": "#/$defs/column-alignment"
+        }
+      },
+      "required": [
+        "header",
+        "alignment"
+      ],
+      "additionalProperties": false
+    },
+    "table-row": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/inline-content"
+      }
+    },
+    "tree-node": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "$ref": "#/$defs/line"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tree-node"
+          }
+        }
+      },
+      "required": [
+        "line",
+        "children"
+      ],
+      "additionalProperties": false
+    },
+    "task-progress": {
+      "type": "object",
+      "properties": {
+        "completed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "unit": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "completed",
+        "total"
+      ],
+      "additionalProperties": false
+    },
+    "task-display": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/activity-display"
+        },
+        {
+          "$ref": "#/$defs/progress-display"
+        }
+      ]
+    },
+    "stage-view": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "view"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/task-display"
+          },
+          "minItems": 1,
+          "maxItems": 1
+        }
+      },
+      "required": [
+        "kind",
+        "children"
+      ],
+      "additionalProperties": false
+    },
+    "activity": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "activity"
+        },
+        "body": {
+          "$ref": "#/$defs/message-body"
+        }
+      },
+      "required": [
+        "kind",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    "failure": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "failure"
+        },
+        "body": {
+          "$ref": "#/$defs/message-body"
+        }
+      },
+      "required": [
+        "kind",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    "info": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "info"
+        },
+        "body": {
+          "$ref": "#/$defs/message-body"
+        }
+      },
+      "required": [
+        "kind",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    "success": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "success"
+        },
+        "body": {
+          "$ref": "#/$defs/message-body"
+        }
+      },
+      "required": [
+        "kind",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    "warning": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "warning"
+        },
+        "body": {
+          "$ref": "#/$defs/message-body"
+        }
+      },
+      "required": [
+        "kind",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    "text": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "text"
+        },
+        "text": {
+          "type": "string"
+        },
+        "alignment": {
+          "$ref": "#/$defs/text-alignment"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "subtext": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "subtext"
+        },
+        "text": {
+          "type": "string"
+        },
+        "alignment": {
+          "$ref": "#/$defs/text-alignment"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "colored-text": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "colored-text"
+        },
+        "text": {
+          "type": "string"
+        },
+        "alignment": {
+          "$ref": "#/$defs/text-alignment"
+        },
+        "colour": {
+          "$ref": "#/$defs/colour"
+        }
+      },
+      "required": [
+        "kind",
+        "text",
+        "colour"
+      ],
+      "additionalProperties": false
+    },
+    "command": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "command"
+        },
+        "text": {
+          "$ref": "#/$defs/single-line"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "title": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "title"
+        },
+        "text": {
+          "$ref": "#/$defs/single-line"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "activity-display": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "activity-display"
+        },
+        "title": {
+          "$ref": "#/$defs/single-line"
+        },
+        "state": {
+          "enum": [
+            "pending",
+            "running",
+            "succeeded",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "spinner": {
+          "$ref": "#/$defs/spinner"
+        },
+        "diagnostic": {
+          "$ref": "#/$defs/diagnostic"
+        }
+      },
+      "required": [
+        "kind",
+        "title",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "progress-display": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "progress-display"
+        },
+        "title": {
+          "$ref": "#/$defs/single-line"
+        },
+        "state": {
+          "enum": [
+            "pending",
+            "running",
+            "succeeded",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "spinner": {
+          "$ref": "#/$defs/spinner"
+        },
+        "diagnostic": {
+          "$ref": "#/$defs/diagnostic"
+        },
+        "progress": {
+          "$ref": "#/$defs/task-progress"
+        }
+      },
+      "required": [
+        "kind",
+        "title",
+        "state",
+        "progress"
+      ],
+      "additionalProperties": false
+    },
+    "stages-display": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "stages-display"
+        },
+        "title": {
+          "$ref": "#/$defs/single-line"
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/stage-view"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "title",
+        "stages"
+      ],
+      "additionalProperties": false
+    },
+    "banner": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "banner"
+        },
+        "title": {
+          "$ref": "#/$defs/single-line"
+        },
+        "symbol": {
+          "$ref": "#/$defs/symbol"
+        }
+      },
+      "required": [
+        "kind",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "blank-line": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "blank-line"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "diagnostic": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "diagnostic"
+        },
+        "level": {
+          "enum": [
+            "info",
+            "success",
+            "warning",
+            "error"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "allOf": [
+            {
+              "$ref": "#/$defs/single-line"
+            },
+            {
+              "not": {
+                "pattern": "[\\s\\[\\]]"
+              }
+            }
+          ]
+        },
+        "message": {
+          "type": "string",
+          "pattern": "\\S",
+          "allOf": [
+            {
+              "$ref": "#/$defs/single-line"
+            },
+            {
+              "not": {
+                "pattern": "^\\s|\\s$"
+              }
+            }
+          ]
+        },
+        "details": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "recovery": {
+          "$ref": "#/$defs/inline-content"
+        }
+      },
+      "required": [
+        "kind",
+        "level",
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "field": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "field"
+        },
+        "label": {
+          "$ref": "#/$defs/single-line"
+        },
+        "text": {
+          "$ref": "#/$defs/single-line"
+        },
+        "separator": {
+          "$ref": "#/$defs/tab-leader"
+        }
+      },
+      "required": [
+        "kind",
+        "label",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "help": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "help"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/help-section"
+          }
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "sections"
+      ],
+      "additionalProperties": false
+    },
+    "section": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "section"
+        },
+        "title": {
+          "$ref": "#/$defs/single-line"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/component"
+          }
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "kind",
+        "title",
+        "children"
+      ],
+      "additionalProperties": false
+    },
+    "help-section": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "help-section"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "$ref": "#/$defs/single-line"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/component"
+          }
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "title",
+        "children"
+      ],
+      "additionalProperties": false
+    },
+    "option-name": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "option-name"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "allOf": [
+            {
+              "$ref": "#/$defs/single-line"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "argument-name": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "argument-name"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "allOf": [
+            {
+              "$ref": "#/$defs/single-line"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "optional": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "optional"
+        },
+        "item": {
+          "$ref": "#/$defs/inline-content"
+        }
+      },
+      "required": [
+        "kind",
+        "item"
+      ],
+      "additionalProperties": false
+    },
+    "repeated": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "repeated"
+        },
+        "item": {
+          "$ref": "#/$defs/inline-content"
+        }
+      },
+      "required": [
+        "kind",
+        "item"
+      ],
+      "additionalProperties": false
+    },
+    "syntax-sequence": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "syntax-sequence"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline-content"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "kind",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "alternatives": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "alternatives"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline-content"
+          },
+          "minItems": 2
+        }
+      },
+      "required": [
+        "kind",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "line": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "line"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline-content"
+          }
+        },
+        "alignment": {
+          "$ref": "#/$defs/text-alignment"
+        }
+      },
+      "required": [
+        "kind",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "literal-block": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "literal-block"
+        },
+        "content": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "content"
+      ],
+      "additionalProperties": false
+    },
+    "progress-bar": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "progress-bar"
+        },
+        "completed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        }
+      },
+      "required": [
+        "kind",
+        "completed",
+        "total"
+      ],
+      "additionalProperties": false
+    },
+    "separator": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "separator"
+        },
+        "symbol": {
+          "$ref": "#/$defs/symbol"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "spinner": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "spinner"
+        },
+        "frames": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/symbol"
+          },
+          "minItems": 1
+        },
+        "source": {
+          "$ref": "#/$defs/frame-source"
+        }
+      },
+      "required": [
+        "kind",
+        "source"
+      ],
+      "additionalProperties": false
+    },
+    "tab-leader": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "tab-leader"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "symbol": {
+          "$ref": "#/$defs/symbol"
+        }
+      },
+      "required": [
+        "kind",
+        "width"
+      ],
+      "additionalProperties": false
+    },
+    "table": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "table"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/column"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/table-row"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "kind",
+        "columns",
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "tree": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "tree"
+        },
+        "root": {
+          "$ref": "#/$defs/tree-node"
+        }
+      },
+      "required": [
+        "kind",
+        "root"
+      ],
+      "additionalProperties": false
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "view"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/component"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "children"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

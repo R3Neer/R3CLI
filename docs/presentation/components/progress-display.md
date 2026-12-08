@@ -83,6 +83,33 @@ handle.Update(new ProgressDisplay(
 handle.Close();
 ```
 
+## JSON representation
+
+Schema definitions for [`progress-display`](../../schemas/presentation-component-v1.schema.json#/$defs/progress-display).
+
+The `progress-display` kind carries `title`, `state` and `progress` with integer `completed`, integer `total` and optional `unit`. `detail`, an explicitly supplied `spinner` and `diagnostic` are optional. Counts and state remain independent.
+
+```csharp
+string json = new ProgressDisplay(
+    "Downloading files", new TaskProgress(12, 40, "files")).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "progress-display",
+    "title": "Downloading files",
+    "state": "running",
+    "progress": {
+      "completed": 12,
+      "total": 40,
+      "unit": "files"
+    }
+  }
+}
+```
+
 ## Structured data
 
 TaskProgress retains numeric Completed and Total and an optional Unit. Human percent and formatted units do not replace them.

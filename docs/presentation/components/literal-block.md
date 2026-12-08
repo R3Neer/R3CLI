@@ -65,3 +65,23 @@ Output.Show(
     new LiteralBlock("Name    Status\ndemo    ready"),
     "The project is ready.");
 ```
+
+## JSON representation
+
+Schema definitions for [`literal-block`](../../schemas/presentation-component-v1.schema.json#/$defs/literal-block).
+
+The `literal-block` kind carries `content` as captured literal text, including line breaks and spaces. Background geometry and block spacing are applied during layout.
+
+```csharp
+string json = new LiteralBlock("Name    Status\ndemo    ready").ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "literal-block",
+    "content": "Name    Status\ndemo    ready"
+  }
+}
+```

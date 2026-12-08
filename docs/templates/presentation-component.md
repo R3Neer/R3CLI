@@ -4,7 +4,7 @@ type: template
 
 # Presentation Component Template
 
-Instances use `type: presentation-component`. Required fields: name, purpose, minimal usage, API contract, API explanation, composition, behavior/validation, visual structure, tokens, layout, one capture, one HTML link and corresponding C# preview source. A class diagram is required when several related types are documented. Structured data, live behavior and customization are conditional; additional examples are optional. Remove instructions and nonapplicable sections in instances.
+Instances use `type: presentation-component`. Required fields: name, purpose, minimal usage, API contract, API explanation, composition, behavior/validation, visual structure, tokens, layout, one capture, one HTML link and corresponding C# preview source, plus a documented JSON representation with matching C# source. A class diagram is required when several related types are documented. Structured data, live behavior and customization are conditional; additional examples are optional. Remove instructions and nonapplicable sections in instances.
 
 ## Document skeleton
 
@@ -77,6 +77,18 @@ These are API extracts; method bodies are omitted.
 ```
 
 {{What the preview demonstrates}}
+
+## JSON representation
+
+{{Link to the versioned JSON Schema definition and list the stable kind, required fields, optional fields, defaults and child ordering. For argument-only entries, give the shape within an owning component.}}
+
+```csharp
+{{Composition exported with ToJson}}
+```
+
+```json
+{{Versioned output for the example}}
+```
 
 %% Conditional: retains/exposes domain data or structured projection. %%
 ## Structured data

@@ -89,3 +89,46 @@ Output.Show(
     new Warning(new ColoredText("Custom body colour.", "#E879F9")),
     new Warning(new Subtext("Additional details.")));
 ```
+
+## JSON representation
+
+Schema definitions for [`warning`](../../schemas/presentation-component-v1.schema.json#/$defs/warning).
+
+The `warning` kind carries a nested `body` description. `ColoredWarning` uses the same message kind and a `colored-text` body with inherited colour. Explicit body colours and Subtext remain visible in the body description.
+
+```csharp
+string json = new Warning("Optional metadata is missing.").ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "warning",
+    "body": {
+      "kind": "text",
+      "text": "Optional metadata is missing."
+    }
+  }
+}
+```
+
+```csharp
+string json = new ColoredWarning("Optional metadata is missing.").ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "warning",
+    "body": {
+      "kind": "colored-text",
+      "text": "Optional metadata is missing.",
+      "colour": {
+        "mode": "inherit"
+      }
+    }
+  }
+}
+```

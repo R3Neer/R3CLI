@@ -104,7 +104,7 @@ The preview shows the semantic arrangement. Browser rendering is illustrative; i
 
 ### Layout
 
-Use │ U+2502, ─ U+2500, ├ U+251C and └ U+2514 consistently. Each level uses four cells: ancestor │ plus three spaces, or four spaces; branch prefixes are ├── and └── followed by a space. Root has no prefix. Wrapped continuations retain ancestor verticals without repeating the node junction. Compact indentation at narrow widths; if no branch plus content fits, use linear traversal. Request one lower gap after the complete tree.
+Use │ U+2502, ─ U+2500, ├ U+251C and └ U+2514 consistently. Each level uses four cells: ancestor │ plus three spaces, or four spaces; branch prefixes are ├── and └── followed by a space. Root has no prefix. Wrapped continuations retain ancestor verticals without repeating the node junction. Choose full branches when every displayed depth can fit its prefix and at least the next drawable grapheme. At narrow widths try compact branches uniformly, using two cells per level in the Unicode example, with `├ ` and `└ ` as node prefixes and a one-cell ancestor marker plus a space. If compact branches still cannot fit, use linear preorder throughout the tree. Place a parent, then all its children in the declared order before moving to its next sibling. Labels still wrap. The underlying hierarchy remains available in the captured data. For example, a linear traversal of `repo → src → r3cli → layout` with `README` as a second child of `repo` yields repo, src, r3cli, layout, README. Request one lower gap after the complete tree.
 
 Shared wrapping, Unicode and control handling are defined in [[docs/presentation/text-and-layout|Text and layout]]. Automatic margins collapse by maximum; explicit [[docs/presentation/components/blank-line|BlankLine]] remains additional content.
 
@@ -144,9 +144,58 @@ Tree.From(root,
 public sealed record FileEntry(string Name, long? Size, FileEntry[] Children);
 ```
 
+## JSON representation
+
+Schema definitions for [`tree`](../../schemas/presentation-component-v1.schema.json#/$defs/tree).
+
+The `tree` kind carries one `root`. Each node contains a captured `line` and ordered `children`. Leaf nodes carry an empty `children` array. The structured-data projection carries the declared node fields and hierarchy. Node rendering geometry and CLR identity are determined outside the JSON description.
+
+```csharp
+var tree = Tree.From(
+    "project",
+    data: name => new Dictionary<string, object?> { ["name"] = name },
+    children: name => name == "project" ? new[] { "README.md" } : [],
+    presentation: name => new Line(name == "project" ? "project/" : name));
+string json = tree.ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "tree",
+    "root": {
+      "line": {
+        "kind": "line",
+        "items": [
+          {
+            "kind": "text",
+            "text": "project/"
+          }
+        ]
+      },
+      "children": [
+        {
+          "line": {
+            "kind": "line",
+            "items": [
+              {
+                "kind": "text",
+                "text": "README.md"
+              }
+            ]
+          },
+          "children": []
+        }
+      ]
+    }
+  }
+}
+```
+
 ## Structured data
 
-Data is the declared string-keyed field mapping. Arrays, dictionaries, scalars and consumer objects may be field values or the typed original Value; they do not replace the mapping itself. A collection stored as a field does not automatically create Children. Already nested data uses From; flat identity/parent input needs explicit relation construction. Grouping nodes need not represent original table rows. Adapters export captured fields and relationships rather than rereading mutable original getters or parsing labels. Retain supported field values and their logical types; the captured dictionary does not make arbitrary objects serializable. Captured fields can feed Row.FromFields without recovering data from text. The portable value profile and transport remain a separate decision: [[docs/questions/adapter-transport|Portable adapter transport]]. [[docs/integration/adapter-boundaries|Adapter boundaries]] defines the responsibility split, not a finished serialization protocol.
+Data is the declared string-keyed field mapping. Arrays, dictionaries, scalars and consumer objects may be field values or the typed original Value; they do not replace the mapping itself. A collection stored as a field does not automatically create Children. Already nested data uses From; flat identity/parent input needs explicit relation construction. Grouping nodes need not represent original table rows. Adapters export captured fields and relationships rather than rereading mutable original getters or parsing labels. Retain supported field values and their logical types; the captured dictionary does not make arbitrary objects serializable. Captured fields can feed Row.FromFields without recovering data from text. [[docs/integration/structured-results|Structured results]] defines the portable value profile. [[docs/integration/adapter-session|Adapter session protocol]] governs the bridge and session lifetime.
 
 ## Customization
 

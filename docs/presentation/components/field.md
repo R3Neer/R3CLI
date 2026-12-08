@@ -27,6 +27,8 @@ These are API extracts, not implementation bodies or a compiling source file.
 public sealed class Field : IComponent
 {
     public Field(string label, object? value, TabLeader? separator = null);
+    public static IComponent Bind<T>(string label, State<T> source,
+        TabLeader? separator = null);
     public string Label { get; }
     public object? OriginalValue { get; }
     public Type? OriginalType { get; }
@@ -49,6 +51,8 @@ classDiagram
 
 ## Behavior and validation
 
+Bind returns a component that captures a Field from the current state value. The label and separator remain fixed. See [[docs/presentation/architecture/bound-content|State and bound content]].
+
 Label remains a non-null structural string. Capture the value using the shared conversion policy in [[docs/presentation/composition|Composition]], then require its text to be one logical line with well-formed Unicode and no controls. Do not parse values or infer commands. No Scalar wrapper is required. A supplied TabLeader must satisfy its width and optional-Symbol invariants; default(TabLeader) is valid and adds a space, whereas an explicitly supplied default(Symbol) is invalid. There is no independent Field labelWidth option.
 
 ## Presentation
@@ -64,7 +68,7 @@ The preview shows the semantic arrangement. Browser rendering is illustrative; i
 
 ### Layout
 
-An omitted separator renders Label: Value. With TabLeader, measure the complete logical prefix before the value and exclude enclosing structural indentation. The target is not a fixed number of dots. No lower gap between fields. A single logical line may wrap physically; reduce indentation before hiding content.
+An omitted separator renders Label: Value. With TabLeader, measure the complete logical prefix before the value and exclude enclosing structural indentation. The target is not a fixed number of dots. No lower gap between fields. Keep the label and separator with the beginning of the value when that group fits. Prefer to align continuations under the value. Reduce generated leader fill and indentation as space narrows. If the label and beginning of the value cannot fit together, the value may start on a new row.
 
 Shared wrapping, Unicode and control handling are defined in [[docs/presentation/text-and-layout|Text and layout]]. Automatic margins collapse by maximum; explicit [[docs/presentation/components/blank-line|BlankLine]] remains additional content.
 
@@ -83,4 +87,31 @@ Output.Show(
     new Field("Files", 12),
     new Field("Project", "demo", dotted),
     new Field("Files", 12, dotted));
+```
+
+## JSON representation
+
+Schema definitions for [`field`](../../schemas/presentation-component-v1.schema.json#/$defs/field).
+
+The `field` kind carries `label` and the captured display `text`. An optional `separator` contains a `tab-leader` description. The domain value belongs to the structured-data projection.
+
+```csharp
+string json = new Field(
+    "Files", 12, new TabLeader(14, new Symbol("."))).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "field",
+    "label": "Files",
+    "text": "12",
+    "separator": {
+      "kind": "tab-leader",
+      "width": 14,
+      "symbol": "."
+    }
+  }
+}
 ```

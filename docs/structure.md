@@ -131,7 +131,7 @@ static ViewHandle ShowPresentation(CliNode command, out ViewHandle metadata)
     return report;
 }
 
-// The host establishes an enclosing Output.Use(Console.Error) scope,
+// The host establishes an enclosing Output.Use(StandardChannel.Stderr) scope,
 // calls ShowPresentation(command, out var metadata), and keeps the scope
 // alive while using the returned handles.
 // The preview's update action corresponds to:

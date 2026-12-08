@@ -65,3 +65,24 @@ Output.Show(
     new Separator(new Symbol("=-")),
     new Separator(new Symbol("- ")));
 ```
+
+## JSON representation
+
+Schema definitions for [`symbol`](../../schemas/presentation-component-v1.schema.json#/$defs/symbol).
+
+A Symbol is a pattern argument. Its JSON representation is the string in the owning component's `symbol` field or a string element in a Spinner's `frames` array. The example uses a Separator as the export root.
+
+```csharp
+var pattern = new Symbol("=-");
+string json = new Separator(pattern).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "separator",
+    "symbol": "=-"
+  }
+}
+```

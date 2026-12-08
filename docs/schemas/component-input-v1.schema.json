@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:r3cli:component-input:v1",
+  "title": "R3CLI adapter component input v1",
+  "description": "The versioned presentation input vocabulary for adapter requests, with construction contracts for Warning and Table and import of versioned presentation descriptions.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "const": "construct"
+        },
+        "component": {
+          "$ref": "#/$defs/component-input"
+        }
+      },
+      "required": [
+        "mode",
+        "component"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "const": "description"
+        },
+        "document": {
+          "$ref": "urn:r3cli:presentation-component:v1"
+        }
+      },
+      "required": [
+        "mode",
+        "document"
+      ],
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "component-input": {
+      "oneOf": [
+        {
+          "$ref": "urn:r3cli:presentation-component:v1#/$defs/warning"
+        },
+        {
+          "$ref": "#/$defs/table-input"
+        }
+      ]
+    },
+    "table-input": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "table"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/column-input"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:r3cli:structured-result:v1#/$defs/value"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "urn:r3cli:structured-result:v1#/$defs/value"
+                }
+              }
+            ]
+          },
+          "minItems": 1
+        },
+        "rowSchema": {
+          "oneOf": [
+            {
+              "$ref": "urn:r3cli:structured-result:v1#/$defs/schema-id"
+            },
+            {
+              "$ref": "urn:r3cli:structured-result:v1#/$defs/field-schema"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "columns",
+        "rows"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "rowSchema"
+            ]
+          },
+          "then": {
+            "properties": {
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "urn:r3cli:structured-result:v1#/$defs/value"
+                  }
+                },
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "column-input": {
+      "type": "object",
+      "properties": {
+        "header": {
+          "$ref": "urn:r3cli:presentation-component:v1#/$defs/single-line"
+        },
+        "field": {
+          "type": "string"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "alignment": {
+          "$ref": "urn:r3cli:presentation-component:v1#/$defs/column-alignment"
+        }
+      },
+      "required": [
+        "header"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "field"
+          ]
+        },
+        {
+          "required": [
+            "index"
+          ]
+        }
+      ]
+    }
+  }
+}

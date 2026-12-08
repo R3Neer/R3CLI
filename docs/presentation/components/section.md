@@ -88,3 +88,38 @@ Output.Show(
             new Section("Validation", new Success("Checks passed.")))),
     "Report complete.");
 ```
+
+## JSON representation
+
+Schema definitions for [`section`](../../schemas/presentation-component-v1.schema.json#/$defs/section).
+
+The `section` kind carries `title`, ordered `children` and an optional `count`. Numbered titles, separator patterns and depth derive from composition.
+
+```csharp
+string json = new Section("Project", 3,
+    new Section("Content", new Field("Files", 12))).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "section",
+    "title": "Project",
+    "count": 3,
+    "children": [
+      {
+        "kind": "section",
+        "title": "Content",
+        "children": [
+          {
+            "kind": "field",
+            "label": "Files",
+            "text": "12"
+          }
+        ]
+      }
+    ]
+  }
+}
+```

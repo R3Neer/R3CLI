@@ -110,7 +110,7 @@ The preview shows the semantic arrangement. Browser rendering is illustrative; i
 
 ### Layout
 
-Use Section for every help subsection, options before examples. Usage delimiters are generated, never included in source names: <argument>, [optional], repeated... and alternatives with |. SyntaxSequence needs at least one item, Alternatives at least two; Optional/Repeated wrap one inline item. Help uses Section margins and shared wrapping.
+Use Section for every help subsection, options before examples. Usage delimiters are generated, never included in source names: <argument>, [optional], repeated... and alternatives with |. SyntaxSequence needs at least one item, Alternatives at least two; Optional/Repeated wrap one inline item. Help uses Section margins and shared wrapping. ArgumentName and Optional prefer whole placement when they fit and otherwise use prefix, body and suffix composition. Nested forms such as `[<profile>]` follow the same rules recursively. Each closing delimiter uses the space left by its own body.
 
 Shared wrapping, Unicode and control handling are defined in [[docs/presentation/text-and-layout|Text and layout]]. Automatic margins collapse by maximum; explicit [[docs/presentation/components/blank-line|BlankLine]] remains additional content.
 
@@ -126,6 +126,85 @@ Shared wrapping, Unicode and control handling are defined in [[docs/presentation
 // projectUse is a command definition from the application.
 var page = projectUse.GetHelp();
 page.SelectSections("usage", "options", "examples").Show();
+```
+
+## JSON representation
+
+Schema definitions for [`help`](../../schemas/presentation-component-v1.schema.json#/$defs/help), [`help-section`](../../schemas/presentation-component-v1.schema.json#/$defs/help-section), [`option-name`](../../schemas/presentation-component-v1.schema.json#/$defs/option-name), [`argument-name`](../../schemas/presentation-component-v1.schema.json#/$defs/argument-name), [`syntax-sequence`](../../schemas/presentation-component-v1.schema.json#/$defs/syntax-sequence), [`optional`](../../schemas/presentation-component-v1.schema.json#/$defs/optional), [`repeated`](../../schemas/presentation-component-v1.schema.json#/$defs/repeated), [`alternatives`](../../schemas/presentation-component-v1.schema.json#/$defs/alternatives).
+
+The `help` kind carries ordered `sections` and optional introductory `description`. Export the already generated or selected page. Each `help-section` carries its stable `id`, visible `title`, ordered `children` and optional `count`. Built-in section types use the same shape. A usage expression preserves its syntax children alongside literal Text and Command pieces. `option-name` and `argument-name` carry the normalized `name`; `optional` and `repeated` carry one `item`; `syntax-sequence` and `alternatives` carry ordered `items`.
+
+```csharp
+// projectUse declares the command path and one optional "profile" argument.
+var usage = projectUse.GetHelp().SelectSections("usage");
+string json = usage.ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "help",
+    "sections": [
+      {
+        "kind": "help-section",
+        "id": "usage",
+        "title": "Usage",
+        "children": [
+          {
+            "kind": "line",
+            "items": [
+              {
+                "kind": "syntax-sequence",
+                "items": [
+                  {
+                    "kind": "command",
+                    "text": "modpack project use"
+                  },
+                  {
+                    "kind": "optional",
+                    "item": {
+                      "kind": "argument-name",
+                      "name": "profile"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+```csharp
+string json = new Alternatives(
+    new OptionName("local"),
+    new Repeated(new ArgumentName("profile"))).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "alternatives",
+    "items": [
+      {
+        "kind": "option-name",
+        "name": "local"
+      },
+      {
+        "kind": "repeated",
+        "item": {
+          "kind": "argument-name",
+          "name": "profile"
+        }
+      }
+    ]
+  }
+}
 ```
 
 ## Structured data

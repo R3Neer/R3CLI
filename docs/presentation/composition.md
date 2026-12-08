@@ -13,7 +13,10 @@ Define which descriptions can be shown, joined inline or used as a message body.
 ## API contract
 
 ```csharp
-public interface IComponent { }
+public interface IComponent
+{
+    ComponentDescription ToDescription();
+}
 public interface IInlineContent : IComponent { }
 public interface IMessageBody : IInlineContent
 {
@@ -32,13 +35,13 @@ public abstract class TextBase(object? value) : IComponent
     public string Value { get; }
 }
 
-public abstract class SymbolTextBase(IMessageBody body) : IComponent
+public abstract class SymbolTextBase(IMessageBody body) : IComponent, IAffixedContent
 {
     public IMessageBody Body { get; }
 }
 ```
 
-Primary-constructor parameters are camelCase inputs, not automatically exposed properties. Value and Body remain explicitly declared get-only properties; the actual constructor validates before retaining them. These extracts omit the validation bodies. The foundations identify shared members; their exact protected customization spelling is not a new accepted extension API. Ordinary custom composition reuses supported components. A marker interface alone does not register an arbitrary renderer.
+Primary-constructor parameters are camelCase inputs, not automatically exposed properties. Value and Body remain explicitly declared get-only properties; the actual constructor validates before retaining them. These extracts omit the validation bodies. The foundations identify shared members; their exact protected customization spelling is not a new accepted extension API. Ordinary custom composition reuses supported components. SymbolTextBase supplies its existing indicator and body through the internal affix contract. Its derived messages remain block-only. See [[docs/presentation/architecture/measurement-and-composition|Measurement and composition]]. ToDescription provides the [[docs/presentation/component-json|component JSON description]]. Supplying a description does not register a terminal renderer.
 
 ## Rules
 
@@ -90,7 +93,7 @@ Only string -> Text has a user-defined implicit conversion. Subtext and ColoredT
 
 Variadic sequences use params IEnumerable<T>. Capture and validate each finite sequence once; do not retain a deferred query for rendering. Collection overloads accept existing IEnumerable<IComponent> or IEnumerable<IInlineContent> without caller-side wrapping. A typed empty collection selects the intended overload; a bare [] may require a target type. Empty Show/Update and Line/View construction retain their documented meanings. Mixing a sequence into a variadic list does not implicitly flatten it.
 
-TextBase retains the original object reference and its runtime type, and captures ToString() once on construction. Null renders as "null" and has no OriginalType; a null ToString result becomes empty text. ToString exceptions fail description construction with the source type and cause. Ordinary .NET objects inherit ToString; a type-name result is valid and is not automatically expanded. Formatting follows the value's normal current-culture behavior. Later object mutation does not change captured Value; retaining a reference does not promise deep cloning. Apply each component's Unicode/control/line rules after conversion. Arrays and dictionaries are not recursively expanded into text. Field and default table cells use this same conversion policy. Native adapters preserve their source logical types rather than claiming all values originated in .NET.
+TextBase retains the original object reference and its runtime type, and captures ToString() once on construction. Null renders as "null" and has no OriginalType; a null ToString result becomes empty text. ToString exceptions fail description construction with the source type and cause. Ordinary .NET objects inherit ToString; a type-name result is valid and is not automatically expanded. Formatting follows the value's normal current-culture behavior. Later object mutation does not change captured Value; retaining a reference does not promise deep cloning. Apply each component's Unicode/control/line rules after conversion. Arrays and dictionaries are not recursively expanded into text. Field and default table cells use this same conversion policy, including the default display for explicitly declared [[docs/integration/semantic-values|semantic values]]. The [[docs/presentation/architecture/bound-content|binding factories]] capture current state as ordinary component descriptions. Native adapters preserve their source logical types rather than claiming all values originated in .NET.
 
 Descriptions normally snapshot their child sequences and are reusable. [[docs/presentation/architecture/model-and-construction|Model and construction]] defines ContentCapture, CapturedTable and node-owned CapturedTreeNode internals. A node reuses its first successful capture across trees; construct replacement nodes for changed data. Explicit View identity has a single placement lifetime; see [[docs/presentation/components/view|View]]. Colours belong to semantic pieces and survive composition. Build requirements are defined in [[docs/integration/build-baseline|Build baseline]].
 

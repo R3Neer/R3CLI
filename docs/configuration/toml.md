@@ -22,6 +22,9 @@ motion = "auto"
 multiline-spacing = true
 auto-activity-after-ms = 500
 
+[presentation.text]
+alignment = "left"
+
 [presentation.table.alignment]
 headers = "center"
 number = "right"
@@ -55,6 +58,7 @@ mixed = "left"
 | `output.motion` | `"auto"`, `"always"`, `"never"` | `"auto"` | Dynamic presentation preference |
 | `output.multiline-spacing` | Boolean | `true` | Outer spacing for a complete multiline human response |
 | `output.auto-activity-after-ms` | Nonnegative integer or `false` | `500` | Automatic command activity delay; `false` disables it |
+| `presentation.text.alignment` | `"left"`, `"center"`, `"right"`, `"justify"` | `"left"` | Default alignment for standalone text and Line |
 | `presentation.table.alignment.headers` | `"left"`, `"center"`, `"right"` | `"center"` | Header alignment within each measured column |
 | `presentation.table.alignment.number` | `"left"`, `"center"`, `"right"` | `"right"` | Auto alignment for numeric columns |
 | `presentation.table.alignment.text`, `.boolean`, `.date-time`, `.duration`, `.other`, `.mixed` | `"left"`, `"center"`, `"right"` | `"left"` | Auto alignment for each original-value category |
@@ -67,6 +71,10 @@ Colour, character repertoire and motion are independent. Disabling motion uses s
 ### Themes and backgrounds
 
 An explicit theme selects a built-in profile; omission enables selection from the terminal's default background RGB. Contrast precedes perceptual background proximity. [tokens] overrides the result. Themes are built in; custom names under [tokens] do not define a theme. The general background remains unchanged by default. The theme policy fills only an owned region, never changes the terminal-wide default, and does not suppress LiteralBlock's local background. See [[docs/configuration/built-in-themes|Built-in themes]] for detection, fallback and exact preset values.
+
+### Text alignment
+
+A local `With(Alignment…)` overrides the text default. Text inside an inline flow follows its container's alignment. Automatic wrapping is part of line composition. See [[docs/presentation/text-and-layout|Text and layout]].
 
 ### Table alignment
 
@@ -92,7 +100,7 @@ The application or adapter chooses the configuration path. R3CLI does not implic
 ## Validation
 
 - Unknown structural keys, unsupported schema versions and incorrect setting types are errors.
-- Reject unknown alignment categories, wrong types and values outside left/center/right.
+- Reject unknown alignment categories and wrong types. Text alignment accepts left, center, right and justify. Table defaults accept left, center and right.
 - Reject unknown theme identifiers, imported theme definitions and background policies other than terminal/theme.
 - Arbitrary keys under `[tokens]` are allowed, including unused custom names.
 - RGB colours use `#RRGGBB`; foregrounds also accept `"terminal-default"`.

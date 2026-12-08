@@ -8,7 +8,7 @@ A TextWriter defines where characters go. Destination evidence and output prefer
 
 ## Responsibilities
 
-Spectre.Console supplies technical detection. R3CLI combines that evidence with [[docs/configuration/toml|configuration]], structured-output separation and ownership of an editable region. Resolve the session profile at scope creation; update available dimensions as the terminal changes. Theme selection remains session-cached under [[docs/configuration/built-in-themes|Built-in themes]].
+Spectre.Console supplies technical detection. R3CLI combines that evidence with [[docs/configuration/toml|configuration]], structured-output separation and ownership of an editable region. Snapshot configuration at scope creation and capture dimensions at the start of each pass. Resolve the theme for the session under [[docs/configuration/built-in-themes|Built-in themes]]. The [[docs/presentation/architecture/presentation-context|presentation context contract]] defines which settings the renderer receives and how the session applies effective permissions.
 
 ## Rules
 
@@ -16,7 +16,7 @@ Spectre.Console supplies technical detection. R3CLI combines that evidence with 
 
 Detect the selected output channel, not merely whether the process has some terminal. stdout and stderr can be redirected independently. Use Spectre's ANSI, colour-system, interactivity and Unicode evidence, including its environment/CI detection. These are estimates, not proof of font coverage or exclusive cursor ownership. In the reviewed Spectre 0.57.2 implementation, Unicode is inferred from encoding; ANSI and interactivity are distinct properties.
 
-Known standard channels use redirection evidence. Files, strings and unidentified custom writers use stable behavior unless a host integration supplies reliable terminal evidence. A wrapper may hide the original destination. Do not guess terminal capabilities from a writer class name or from the user's shell name. The concrete advanced-host reporting API is not introduced here.
+The StandardChannel overload uses redirection evidence for the bound process stream. The TextWriter overload uses stable behavior even when the supplied object is Console.Out or Console.Error. The [[docs/integration/output-destinations|destination contract]] defines channel binding and the evidence required for a host-specific terminal.
 
 | Preference | Policy |
 |---|---|
@@ -33,7 +33,7 @@ An explicit R3CLI colour preference overrides the automatic environment choice; 
 
 ### Stable output
 
-Append meaningful state snapshots to the supplied writer without cursor rewriting or temporal frame events. Close freezes logical state; Remove deactivates the logical region without deleting already written lines. Do not surround each event with decorative blank lines or flood logs with spinner frames. Meaningful updates remain distinguishable from time-driven animation; scheduling and throttling internals do not change task data.
+Append meaningful state snapshots to the supplied writer without cursor rewriting or temporal frame events. Close freezes logical state; Remove deactivates the logical region without deleting already written lines. Do not surround each event with decorative blank lines or flood logs with spinner frames. Meaningful updates remain distinguishable from [[docs/presentation/architecture/motion-and-refresh|time-driven refresh]]. The same stable output rules apply after [[docs/presentation/architecture/mounted-views|loss of editable region ownership]].
 
 Unknown width uses the shared reference of 80 cells; a known zero width emits no presentation. Reuse [[docs/presentation/text-and-layout|layout]] and [[docs/configuration/built-in-themes|theme fallback]] rules rather than inventing per-writer component semantics. Native structured results bypass human rendering entirely.
 

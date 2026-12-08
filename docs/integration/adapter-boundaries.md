@@ -51,8 +51,9 @@ Human output and native values are separate results of presentation. Never recov
 - After native sorting, projection or filtering, metadata must remain valid; discard stale metadata rather than resurrecting cached values.
 - An arbitrary CLR object retained by `TreeNode.Data` is not automatically portable.
 - Structured output receives no ANSI, animation frames or decorative blank lines.
+- Export a composition's roles and authored presentation explicitly through [[docs/presentation/component-json|Component JSON representation]].
 
-The exact supported-value profile and transport are addressed in [[docs/questions/adapter-transport|Adapter transport]]. The adapter establishes the borrowed TextWriter context defined in [[docs/presentation/output/sessions-and-handles|Sessions and handles]]. Spectre types remain internal to the backend; native structured values bypass human rendering.
+[[docs/integration/structured-results|Structured results]] defines the portable value profile and versioned result envelope. [[docs/integration/semantic-values|Semantic values]] defines exact fallback representations and default formatting. [[docs/integration/component-input|Component input]] defines construction and presentation replay. The adapter opens an [[docs/integration/output-destinations|output destination]] for human output. Native structured values bypass human rendering. Use [[docs/integration/adapter-references|Adapter component references]] for the language-facing APIs. The [[docs/integration/adapter-session|session protocol]] defines the common transport and session lifetime.
 
 ## Language policy
 

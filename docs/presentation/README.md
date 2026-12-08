@@ -11,6 +11,8 @@ Presentation Components describe terminal output without printing during constru
 ### Foundations
 
 - [[docs/presentation/composition|Composition]] — membership, authoring bases and reuse.
+- [[docs/presentation/component-json|Component JSON representation]] defines the common component export and portable values.
+- [[docs/presentation/architecture/bound-content|State and bound content]] defines state-driven updates.
 - [[docs/presentation/text-and-layout|Text and layout]] — Unicode, wrapping, controls and spacing.
 - [[docs/presentation/output/README|Output]] — TextWriter contexts, Show, Update, Close, Remove and stable output.
 - [[docs/presentation/architecture/README|Presentation architecture]] — design sequence and Spectre.Console rendering/detection boundary.

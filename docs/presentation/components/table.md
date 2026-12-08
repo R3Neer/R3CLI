@@ -23,7 +23,7 @@ Constructing the description does not print. Show is the explicit output boundar
 These are API extracts, not implementation bodies or a compiling source file.
 
 ```csharp
-public enum Alignment { Auto, Left, Right, Center }
+public enum Alignment { Auto, Left, Right, Center, Justify }
 
 public sealed class Row
 {
@@ -110,7 +110,7 @@ classDiagram
 
 Capture finite input sequences once, preserving order, without promising deep cloning. Internally, CapturedTable groups columns, original rows and the row/column matrix of captured inline presentations; see [[docs/presentation/architecture/model-and-construction|Model and construction]]. At least one non-null data row is required in every constructor and From call. The required firstRow prevents omission in variadic calls at compile time; an IEnumerable can only be checked for emptiness when captured. Reject an empty source before any output, including sources with valid headers. Reject null columns, rows, selectors and callbacks where required. The remainingRows collection can be empty. No params-only row overload admits a headers-only table.
 
-Named fields compare exactly; missing differs from null. Positional selectors also read named Row values in their captured order. Rows must have the selected indices/fields but can have additional values; row length need not equal displayed column count. For<TValue> validates type compatibility without parsing numeric strings or silently converting types. Nullable value types permit null; reference annotations do not create a distinct runtime type. Report row and column for selection, conversion or presentation errors. Reject undefined Alignment values. Evaluate source selectors and presentation callbacks once per captured cell and reuse the results for measurement/output. InlineInput callback strings normalize to Text; null/default callback results are invalid.
+Named fields compare exactly; missing differs from null. Positional selectors also read named Row values in their captured order. Rows must have the selected indices/fields but can have additional values; row length need not equal displayed column count. For<TValue> validates type compatibility without parsing numeric strings or silently converting types. Nullable value types permit null; reference annotations do not create a distinct runtime type. Report row and column for selection, conversion or presentation errors. Table column alignment accepts Auto, Left, Right and Center. Reject Justify and undefined values. Evaluate source selectors and presentation callbacks once per captured cell and reuse the results for measurement/output. Without a presentation callback, an [[docs/integration/semantic-values|explicit semantic value]] supplies its default inline presentation before ordinary text conversion. InlineInput callback strings normalize to Text; null/default callback results are invalid.
 
 A Row value may itself be an array or dictionary: do not flatten nested values recursively. When a collection is one positional cell, pass it as an object value rather than as the row's values collection. Empty displayed column sets retain original rows but produce no visible table; the nonempty-row invariant still applies.
 
@@ -135,7 +135,9 @@ Default values use the shared conversion policy in [[docs/presentation/compositi
 
 Alignment.Auto classifies the original selected values, ignoring null: number, text, boolean, date-time, duration, other or mixed. The numeric category covers the built-in integer/floating types, decimal and BigInteger; date-time covers DateTime, DateTimeOffset, DateOnly and TimeOnly; duration covers TimeSpan. Custom objects are other unless their original supported logical type is a native-adapter numeric/date/duration category. All-numeric CLR values form the number category even when numeric runtime types differ; numeric strings remain text. Other heterogeneous categories use mixed; no non-null values uses other. A custom presentation does not change this classification. Explicit Left/Right/Center overrides configuration. Auto uses the corresponding [[docs/configuration/toml|TOML policy]]. Headers independently use the configured left/center/right alignment inside their calculated column widths; the default is center, not an instruction to follow cell alignment. Column width includes both header and presented cells.
 
-Cells may wrap or contain permitted explicit breaks; row height is the tallest cell. Align wrapped cell lines within their column widths. Column minimum is min(natural width, 8 cells). If minimums plus gaps do not fit, render labelled vertical records, preserving labels and order, without a shared header rule. Request one lower gap after the whole table. Shared Unicode, wrapping and margins are defined in [[docs/presentation/text-and-layout|Text and layout]].
+Cells may wrap or contain permitted explicit breaks; row height is the tallest cell. Align wrapped cell lines within their column widths. Measure each column's natural width from its widest header or presented cell. Reserve the intercolumn gaps and assign each column its minimum, `min(natural width, 8 cells)`. When those minimums fit, distribute the remaining cells one at a time in left-to-right rounds, skipping columns that have reached their natural width. Compose each header or cell at its assigned width. A table with natural widths 4, 12 and 24, two-cell gaps and an available width of 29 gets widths 4, 11 and 10.
+
+When the minimums plus gaps exceed the available width, show one group of labelled fields per record and put one blank row between records. The column header supplies the key and the already-presented inline cell content supplies the value. Preserve captured cell styles and source row order. Use Field-like label and continuation layout with no shared header rule. The example above switches to records below 24 cells. Request one lower gap after the whole table. Shared Unicode, wrapping and margins are defined in [[docs/presentation/text-and-layout|Text and layout]].
 
 ## Preview
 
@@ -156,9 +158,57 @@ var compact = new Table(["Name", "Bytes"], rows);
 Output.Show(detailed, compact);
 ```
 
+## JSON representation
+
+Schema definitions for [`table`](../../schemas/presentation-component-v1.schema.json#/$defs/table).
+
+The `table` kind carries ordered `columns` and `rows`. A column carries its `header` and declared `alignment`, including `auto`; each row is an array of captured inline cell descriptions in column order. The header rule and row geometry are layout defaults. Domain field names and original values belong to the separate structured-data projection.
+
+```csharp
+var table = new Table(
+    [
+        new Column("File", index: 0),
+        Column.For<long>("Size", index: 1,
+            presentation: bytes => new Subtext($"{bytes / 1024} KiB"))
+    ],
+    new Row("demo.jar", 2048L));
+string json = table.ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "table",
+    "columns": [
+      {
+        "header": "File",
+        "alignment": "auto"
+      },
+      {
+        "header": "Size",
+        "alignment": "auto"
+      }
+    ],
+    "rows": [
+      [
+        {
+          "kind": "text",
+          "text": "demo.jar"
+        },
+        {
+          "kind": "subtext",
+          "text": "2 KiB"
+        }
+      ]
+    ]
+  }
+}
+```
+
 ## Structured data
 
-Presentation never removes unselected values or changes original field names. Formatted 2 KiB retains the numeric 2048L. Header rules and alignment add no domain rows or fields. Source objects remain distinct from selected display values; computed selectors do not invent source field names. Native adapters accept arrays and records without manual CLR Row construction, and retain source logical types. Arbitrary Row.Source objects are not automatically serializable; [[docs/questions/adapter-transport|Adapter transport]] owns the portable value profile. Never reconstruct original data by parsing formatted cells.
+Presentation never removes unselected values or changes original field names. Formatted 2 KiB retains the numeric 2048L. Header rules and alignment add no domain rows or fields. Source objects remain distinct from selected display values; computed selectors do not invent source field names. Native adapters accept arrays and records without manual CLR Row construction, and retain source logical types. Arbitrary Row.Source objects are not automatically serializable; [[docs/integration/structured-results|Structured results]] defines the portable value profile. Never reconstruct original data by parsing formatted cells.
 
 ## Customization
 

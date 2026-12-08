@@ -9,6 +9,12 @@ The presentation backend fulfills the accepted component and output contracts in
 ## Contents
 
 - [[docs/presentation/architecture/model-and-construction|Model and construction]] defines the accepted phase 1 capture model and internal contracts.
+- [[docs/presentation/architecture/presentation-context|Presentation context]] defines the accepted phase 2 contracts for session settings, dimensions per pass and effective output permissions.
+- [[docs/presentation/architecture/measurement-and-composition|Measurement and composition]] defines the accepted phase 3 line composer and block layout boundaries.
+- [[docs/presentation/architecture/static-rendering|Static rendering]] defines how finalized rows are emitted to styled and plain destinations.
+- [[docs/presentation/architecture/mounted-views|Mounted views and safe repaint]] defines placement identity, group lifetime and ownership of editable terminal rows.
+- [[docs/presentation/architecture/motion-and-refresh|Motion and refresh]] defines elapsed-time frame selection, shared scheduling and cancellation.
+- [[docs/presentation/architecture/bound-content|State and bound content]] defines state-driven snapshots and subscription lifetime.
 - [[docs/presentation/architecture/spectre-console|Spectre.Console integration]] defines the accepted rendering/detection dependency and delegation limits.
 - [[docs/presentation/output/README|Output]] defines the public boundary, session lifetime, capabilities and handles.
 - [[docs/presentation/composition|Composition]] defines the current description model and original-value retention.
@@ -21,13 +27,13 @@ Design in the following order. These are responsibility boundaries to examine, n
 | Step | Design responsibility | Evidence to use |
 |---|---|---|
 | 1 | [[docs/presentation/architecture/model-and-construction|Component construction, data capture and validation]] | Closed design: node-owned captures, CapturedTable and shared normalization; no runtime implementation |
-| 2 | Presentation context | Borrowed writer, configuration, capabilities, theme and dimensions |
-| 3 | Measurement and composition | Terminal cells, wrapping, alignment, margins and children |
-| 4 | Static rendering | Components to styled output; exact Spectre reuse |
-| 5 | Sessions and views | Placement identity, nested handles, lifetime and safe editable regions |
-| 6 | Motion | Monotonic time, selected frames, refresh and serialized updates |
-| 7 | Integration | Stable output, native structured values and language adapters |
+| 2 | [[docs/presentation/architecture/presentation-context|Presentation context]] | Closed design. Settings are fixed for the session, dimensions are captured for each pass and the session controls rewriting and animation. |
+| 3 | [[docs/presentation/architecture/measurement-and-composition|Measurement and composition]] | Closed design. Physical rows, affixes, alignment and adaptive block geometry. |
+| 4 | [[docs/presentation/architecture/static-rendering|Static rendering]] | Closed design. One Spectre renderable for styled output and a direct TextWriter path for plain output, verified in isolation. |
+| 5 | [[docs/presentation/architecture/mounted-views|Mounted views and safe repaint]] | Closed design. Session-owned view trees, one coordinated editable region per physical terminal and stable output after ownership loss. |
+| 6 | [[docs/presentation/architecture/motion-and-refresh|Motion and refresh]] | Closed design. Monotonic frame selection, one pending wake-up per editable region and serialized refresh. |
+| 7 | [[docs/integration/README|Integration]] | Closed design. Output destinations, portable results, semantic values, component input, the adapter session protocol and facade reference structure are defined. |
 
-For each boundary, identify logical responsibilities, define black-box contracts and exercise complete scenarios before choosing internal classes. Start with construction through first static write. Then test a table in a file, a nested View updated beside an active spinner, a narrower window, structured stdout with human stderr, and disposal while animations are active. Extend the internal design only as those scenarios require; do not infer new public APIs from a responsibility name.
+For each boundary, identify logical responsibilities, define observable contracts and exercise complete scenarios before choosing internal classes. Integration starts with structured stdout and human stderr. Verify independent redirection, preservation of native values across adapter boundaries and stable human output to a file.
 
-Develop the Command System after these presentation boundaries: help, diagnostics and automatic command activity consume presentation without becoming its renderer. Open deployment and adapter transport decisions remain in [[docs/questions/README|Questions]].
+Develop the Command System after these presentation boundaries: help, diagnostics and automatic command activity consume presentation without becoming its renderer. Deployment and reusable adapter derivation decisions remain in [[docs/questions/README|Questions]].

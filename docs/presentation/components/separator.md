@@ -65,3 +65,23 @@ Output.Show(
     new Title("Project report"),
     new Separator());
 ```
+
+## JSON representation
+
+Schema definitions for [`separator`](../../schemas/presentation-component-v1.schema.json#/$defs/separator).
+
+The `separator` kind optionally carries a `symbol` pattern. Omission selects the built-in Unicode pattern with its ASCII fallback. Repetition is resolved against available width.
+
+```csharp
+string json = new Separator(new Symbol("=-")).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "separator",
+    "symbol": "=-"
+  }
+}
+```
