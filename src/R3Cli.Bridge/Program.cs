@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text;
 using R3Cli;
 using R3Cli.Bridge;
@@ -11,6 +12,10 @@ switch (args)
         return new ProtocolSession(Console.In, Console.Out, OutputConfiguration.Default).Run();
     case ["--session", "--config", var path]:
         return RunConfiguredSession(path);
+    case ["--normalize-result"]:
+        return Normalize(NormalizeResult);
+    case ["--normalize-component"]:
+        return Normalize(NormalizeComponent);
     case ["--demo-report"]:
     case ["--demo-report", "--json"]:
     case ["--demo-report", "--presentation-json"]:
@@ -19,6 +24,33 @@ switch (args)
     default:
         Console.Error.WriteLine("Usage: R3Cli.Bridge --session [--config <path>] | --demo-report [--json | --presentation-json]");
         return 2;
+}
+
+static int Normalize(Func<string, string> normalize)
+{
+    try
+    {
+        Console.WriteLine(normalize(Console.In.ReadToEnd()));
+        return 0;
+    }
+    catch (Exception error) when (error is JsonException or ArgumentException or FormatException
+        or InvalidOperationException or KeyNotFoundException or IOException)
+    {
+        Console.Error.WriteLine(error.Message);
+        return 2;
+    }
+}
+
+static string NormalizeResult(string json)
+{
+    var result = StructuredResult.FromJson(json);
+    return new StructuredResult(result.Data).ToJson();
+}
+
+static string NormalizeComponent(string json)
+{
+    using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 256 });
+    return ComponentReader.Read(document.RootElement).ToJson();
 }
 
 static int RunConfiguredSession(string path)

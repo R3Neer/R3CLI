@@ -55,6 +55,12 @@ Human output and native values are separate results of presentation. Never recov
 
 [[docs/integration/structured-results|Structured results]] defines the portable value profile and versioned result envelope. [[docs/integration/semantic-values|Semantic values]] defines exact fallback representations and default formatting. [[docs/integration/component-input|Component input]] defines construction and presentation replay. The adapter opens an [[docs/integration/output-destinations|output destination]] for human output. Native structured values bypass human rendering. Use [[docs/integration/adapter-references|Adapter component references]] for the language-facing APIs. The [[docs/integration/adapter-session|session protocol]] defines the common transport and session lifetime.
 
+### Bridge normalization
+
+A facade can pass a single structured result on stdin to the bridge command `--normalize-result`. The bridge validates the document and emits a version 1 result with explicit semantic tags. A facade with its own local schema registry can resolve a named schema and supply it inline before invoking the bridge. The facade then maps the tagged values to its host's native types or exact fallbacks.
+
+A facade can send a single ComponentInput to `--normalize-component` to capture a construction input as a version 1 presentation document. This supports presentation JSON export and composition of tables whose source rows have already been supplied. Neither command starts an output session. Success writes one JSON document to stdout. Failure writes its message to stderr with a nonzero exit status.
+
 ## Language policy
 
 Built-in identifiers, comments, help labels, diagnostics and fallback text are English. Application-supplied content is preserved. Stable section and diagnostic identifiers are separate from visible labels.
