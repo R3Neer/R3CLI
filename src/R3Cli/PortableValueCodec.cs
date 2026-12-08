@@ -201,7 +201,7 @@ internal static class PortableValueCodec
                 EncodeValue(writer, value, value is PortableValue.Null ? null : nullable.Value, tagSemantics);
                 return;
             case ResultSchema.Union union:
-                EncodeUnion(writer, value, union);
+                EncodeUnion(writer, value, union, tagSemantics);
                 return;
             case ResultSchema.Scalar scalar:
                 EncodeScalar(writer, value, scalar.Type, tagSemantics);
@@ -380,7 +380,7 @@ internal static class PortableValueCodec
         }
     }
 
-    private static void EncodeUnion(Utf8JsonWriter writer, PortableValue value, ResultSchema.Union union)
+    private static void EncodeUnion(Utf8JsonWriter writer, PortableValue value, ResultSchema.Union union, bool tagSemantics)
     {
         ResultSchema? selected = null;
         byte[]? encoded = null;
@@ -389,7 +389,7 @@ internal static class PortableValueCodec
             byte[] candidate;
             try
             {
-                candidate = EncodeCandidate(value, option, tagSemantics: false);
+                candidate = EncodeCandidate(value, option, tagSemantics);
             }
             catch (ArgumentException)
             {
@@ -408,11 +408,14 @@ internal static class PortableValueCodec
         // Select on the wire as well as in memory. An explicit semantic tag can resolve a syntactic overlap.
         if (!DecodesUnambiguously(encoded, union))
         {
+            if (tagSemantics)
+                throw WriteError("The encoded value does not select exactly one union alternative.");
+
             encoded = EncodeCandidate(value, selected, tagSemantics: true);
             if (!DecodesUnambiguously(encoded, union))
                 throw WriteError("The encoded value does not select exactly one union alternative.");
         }
-        writer.WriteRawValue(encoded);
+        writer.WriteRawValue(encoded, skipInputValidation: true);
     }
 
     private static byte[] EncodeCandidate(PortableValue value, ResultSchema schema, bool tagSemantics)
