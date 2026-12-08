@@ -3,6 +3,7 @@
 Run `python tests/test_presentation_vertical_slice.py --bridge path/to/R3Cli.Bridge.dll`.
 R3CLI_BRIDGE_DLL and R3CLI_DOTNET can provide the binary paths. Install
 jsonschema to also validate requests and responses with the documented schemas.
+The ConPTY width tests require Windows and optional pywinpty.
 
 Terminal check, separate from the redirected-stream tests: run the same bridge
 with --demo-report in an interactive terminal. Inspect the header rule, the
@@ -20,8 +21,10 @@ from pathlib import Path
 from queue import Empty, Queue
 import re
 import subprocess
+import sys
 from tempfile import TemporaryDirectory, TemporaryFile
 from threading import Thread
+from time import monotonic, sleep
 import unittest
 
 try:
@@ -29,6 +32,11 @@ try:
     from referencing import Registry, Resource
 except ImportError:
     Draft202012Validator = None
+
+try:
+    from winpty import Backend, PTY
+except ImportError:
+    PTY = None
 
 
 SCHEMA_NAMES = {
@@ -382,6 +390,95 @@ def _alignment_report():
             ],
         },
     }
+
+
+CONPTY_DRIVER = r"""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+folder = Path(sys.argv[1])
+mode = sys.argv[2]
+command = sys.argv[3:]
+if mode == "report":
+    with (folder / "human.txt").open("wb") as errors:
+        raise SystemExit(subprocess.run(
+            command, stdin=subprocess.DEVNULL, stderr=errors, timeout=15
+        ).returncode)
+
+with (folder / "protocol.ndjson").open("wb") as responses:
+    errors = (folder / "human.txt").open("wb") if mode == "redirected" else None
+    try:
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=responses, stderr=errors) as bridge:
+            try:
+                for index, frame in enumerate((folder / "requests.ndjson").read_bytes().splitlines()):
+                    if index == 2:
+                        deadline = time.monotonic() + 15
+                        while not (
+                            (folder / "resized").exists() and os.get_terminal_size(2).columns == 42
+                        ):
+                            if time.monotonic() >= deadline:
+                                raise TimeoutError("ConPTY did not resize to 42 columns")
+                            time.sleep(0.01)
+                    bridge.stdin.write(frame + b"\n")
+                    bridge.stdin.flush()
+                bridge.stdin.close()
+                raise SystemExit(bridge.wait(timeout=15))
+            finally:
+                if bridge.poll() is None:
+                    bridge.kill()
+    finally:
+        if errors is not None:
+            errors.close()
+"""
+VT_CSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
+
+def _window_test_requests():
+    separator = _description({"kind": "separator", "symbol": "="})
+    return [
+        {"version": 1, "id": 1, "op": "open", "output": "stderr"},
+        {"version": 1, "id": 2, "op": "show", "inputs": [separator]},
+        {"version": 1, "id": 3, "op": "show", "inputs": [separator]},
+        {"version": 1, "id": 4, "op": "close-session"},
+    ]
+
+
+def _capture_conpty(folder, mode, command, environment, width, *, resize=False):
+    driver = folder / "bridge driver.py"
+    driver.write_text(CONPTY_DRIVER, encoding="utf-8")
+    child = ["-B", str(driver), str(folder), mode, *command]
+    environment_block = "\0".join(f"{key}={value}" for key, value in environment.items()) + "\0"
+    console = PTY(width, 24, backend=Backend.ConPTY)
+    if not console.spawn(sys.executable, cmdline=" " + subprocess.list2cmdline(child),
+                         env=environment_block):
+        raise AssertionError("The bridge driver did not start in ConPTY")
+
+    chunks = []
+    protocol = folder / "protocol.ndjson"
+    deadline = monotonic() + TIMEOUT
+    try:
+        while monotonic() < deadline:
+            chunk = console.read()
+            if chunk:
+                chunks.append(chunk)
+            elif not console.isalive():
+                break
+            if resize and protocol.exists() and protocol.read_bytes().count(b"\n") >= 2:
+                console.set_size(42, 24)
+                (folder / "resized").touch()
+                resize = False
+            if not chunk:
+                sleep(0.01)
+        else:
+            raise TimeoutError("The bridge driver did not exit from ConPTY")
+        if console.get_exitstatus() != 0:
+            raise AssertionError(f"ConPTY bridge driver failed: {''.join(chunks)!r}")
+        return VT_CSI.sub("", "".join(chunks))
+    finally:
+        console.cancel_io()
 
 
 class RunningSession:
@@ -989,6 +1086,61 @@ number = "left"
                 self.assertIn(config.as_posix().casefold(), stderr)
                 if invalid_key:
                     self.assertIn(invalid_key, stderr)
+
+
+    @unittest.skipUnless(os.name == "nt" and PTY is not None, "Requires Windows and pywinpty")
+    def test_terminal_destination_reads_stderr_width_after_resize(self):
+        requests = _window_test_requests()
+        for request in requests:
+            self.assert_schema(SESSION, request)
+        settings = '[output]\ncolour = "never"\ncharacters = "ascii"\nmotion = "never"\n'
+        for mode, expected in (("terminal", [31, 42]), ("redirected", [80, 80])):
+            with self.subTest(mode=mode), TemporaryDirectory(prefix="r3cli conpty ") as temporary:
+                folder = Path(temporary)
+                config = _configuration_file(folder, settings)
+                (folder / "requests.ndjson").write_bytes(
+                    b"".join(json.dumps(request).encode("utf-8") + b"\n" for request in requests)
+                )
+                terminal_output = _capture_conpty(
+                    folder, mode, [*self.command, "--session", "--config", str(config)],
+                    self.environment, 31, resize=True,
+                )
+                if mode == "redirected":
+                    self.assertNotIn("=", terminal_output)
+                    output = (folder / "human.txt").read_text(encoding="utf-8")
+                else:
+                    output = terminal_output
+                self.assertEqual(expected, [len(rule) for rule in re.findall(r"=+", output)])
+
+                frames = (folder / "protocol.ndjson").read_bytes().splitlines(keepends=True)
+                self.assertEqual(4, len(frames))
+                handles = []
+                for request, frame in zip(requests, frames):
+                    self.assertTrue(frame.endswith(b"\n"))
+                    self.assertFalse(frame.endswith(b"\r\n"))
+                    reply = _json(frame)
+                    self.assert_schema(SESSION, reply)
+                    self.assertEqual(request["id"], reply["id"])
+                    self.assertEqual(request["op"], reply["op"])
+                    self.assertIs(reply["ok"], True)
+                    if reply["op"] == "show":
+                        handles.append(reply["handle"])
+                self.assertEqual(2, len(set(handles)))
+
+    @unittest.skipUnless(os.name == "nt" and PTY is not None, "Requires Windows and pywinpty")
+    def test_terminal_destination_reads_stdout_width_when_only_stderr_is_redirected(self):
+        environment = {**self.environment, "NO_COLOR": "1"}
+        with TemporaryDirectory(prefix="r3cli conpty ") as temporary:
+            folder = Path(temporary)
+            output = _capture_conpty(folder, "report", [*self.command, "--demo-report"],
+                                     environment, 12)
+            stderr = (folder / "human.txt").read_text(encoding="utf-8")
+        self.assertIn("File:", output)
+        self.assertIn("Size:", output)
+        self.assertIn("2 KiB", output)
+        self.assertNotIn("File:", stderr)
+        self.assertNotIn("\x1b", stderr)
+        self.assertRegex(stderr, r"(?m)^[ \t]*!\s+\S")
 
 
 if __name__ == "__main__":

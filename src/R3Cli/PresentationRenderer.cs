@@ -8,7 +8,7 @@ namespace R3Cli;
 internal sealed partial class PresentationRenderer(
     TextWriter writer,
     IAnsiConsole? console,
-    int width,
+    Func<int?> readWidth,
     OutputConfiguration configuration,
     bool applyOuterSpacing)
 {
@@ -19,6 +19,12 @@ internal sealed partial class PresentationRenderer(
         "unicode" => false,
         _ => console?.Profile.Capabilities.Unicode == false
     };
+
+    internal PresentationRenderer(
+        TextWriter writer, IAnsiConsole? console, int width, OutputConfiguration configuration, bool applyOuterSpacing)
+        : this(writer, console, () => width, configuration, applyOuterSpacing)
+    {
+    }
 
     internal PresentationRenderer(TextWriter writer, IAnsiConsole? console, int width)
         : this(writer, console, width, OutputConfiguration.Default, applyOuterSpacing: false)
@@ -45,7 +51,11 @@ internal sealed partial class PresentationRenderer(
 
     internal void Write(ComponentDescription[] components, bool isUpdate)
     {
-        if (components.Length == 0 || width <= 0)
+        if (components.Length == 0)
+            return;
+
+        int width = readWidth() ?? StaticLineLayout.ReferenceWidth;
+        if (width <= 0)
             return;
 
         var lines = ComposeRows(components.Select(Description.AsRecord), width).ToArray();
