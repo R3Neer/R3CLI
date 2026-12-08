@@ -223,6 +223,50 @@ def _invalid_text_reports():
     ]
 
 
+def _section(title, *children, count=None):
+    section = {"kind": "section", "title": title, "children": list(children)}
+    if count is not None:
+        section["count"] = count
+    return section
+
+
+def _section_report():
+    nested = _section(
+        "Project",
+        _section("Content", _section("Validation", _line("Checks passed."))),
+        _section("Metadata", _line("Metadata body.")),
+        count=3,
+    )
+    flat = _section("Flat", _line("Flat body."))
+    return _description({"kind": "view", "children": [nested, flat, _line("Report complete.")]})
+
+
+def _literal_and_banner_report():
+    return _description(
+        {
+            "kind": "view",
+            "children": [
+                {"kind": "banner", "title": "Default banner"},
+                {"kind": "banner", "title": "Custom banner", "symbol": "=-"},
+                {"kind": "literal-block", "content": "a\tb\r\n\r\n\x1b[31mred"},
+                _line("Text: a\tb"),
+            ],
+        }
+    )
+
+
+def _diagnostic_report(**overrides):
+    return {
+        "kind": "diagnostic",
+        "level": "error",
+        "code": "Project.RootNotFound",
+        "message": "Project folder missing.",
+        "details": "Directory: D:/Projects/demo",
+        "recovery": {"kind": "command", "text": "modpack config set root D:/Projects"},
+        **overrides,
+    }
+
+
 class RunningSession:
     """A session client that demands each reply before it sends its next request."""
 
@@ -544,6 +588,109 @@ class PresentationVerticalSlice(unittest.TestCase):
             session.send("show", inputs=[recovered])
             session.send("close-session")
             self.assertEqual("Still available", session.expect_exit().strip("\r\n"))
+
+
+    def test_composed_replay_applies_section_rules_and_collapses_automatic_gaps(self):
+        with RunningSession(self) as session:
+            session.send("open", output="stderr")
+            session.send("show", inputs=[_section_report()])
+            session.send("close-session")
+            stderr = session.expect_exit()
+
+        rows = []
+        for line in stderr.strip("\r\n").splitlines():
+            if line.strip() and set(line.strip()) in ({"═"}, {"─"}, {"-"}):
+                self.assertLessEqual(len(line), 80)
+                rows.append(line[: len(line) - len(line.lstrip())] + line.lstrip()[0])
+            else:
+                rows.append(line)
+        self.assertEqual(
+            [
+                "3. Project",
+                "═",
+                "",
+                "  Content",
+                "  ─",
+                "",
+                "    Validation",
+                "    -",
+                "      Checks passed.",
+                "",
+                "  Metadata",
+                "  ─",
+                "    Metadata body.",
+                "",
+                "Flat",
+                "─",
+                "  Flat body.",
+                "",
+                "Report complete.",
+            ],
+            rows,
+        )
+
+    def test_composed_replay_renders_banner_rules_and_padded_literal_content(self):
+        with RunningSession(self) as session:
+            session.send("open", output="stderr")
+            session.send("show", inputs=[_literal_and_banner_report()])
+            session.send("close-session")
+            stderr = session.expect_exit()
+
+        self.assertNotIn("\x1b", stderr)
+        self.assertNotIn("\t", stderr)
+        wide_literal = r"\u001B[31mred"
+        self.assertEqual(
+            [
+                "=" * 80,
+                "Default banner",
+                "=" * 80,
+                "",
+                "=-" * 40,
+                "Custom banner",
+                "=-" * 40,
+                "",
+                " " + "a   b".ljust(len(wide_literal)) + " ",
+                " " * (len(wide_literal) + 2),
+                " " + wide_literal + " ",
+                "",
+                r"Text: a\tb",
+            ],
+            stderr.strip("\r\n").splitlines(),
+        )
+
+    def test_composed_replay_renders_diagnostic_and_rejects_invalid_parts_atomically(self):
+        with RunningSession(self) as session:
+            session.send("open", output="stderr")
+            bad_diagnostics = [
+                (_diagnostic_report(code="[Project.RootNotFound]"), False),
+                (_diagnostic_report(recovery={"kind": "text", "text": "line\nbreak"}), True),
+            ]
+            for bad, valid_in_schema in bad_diagnostics:
+                invalid = _description(
+                    {"kind": "view", "children": [_line("Do not write this"), bad]}
+                )
+                session.send(
+                    "show", inputs=[invalid], success=False, validate_request=valid_in_schema
+                )
+
+            diagnostic = _description(
+                {"kind": "view", "children": [_diagnostic_report(), _line("After diagnostic.")]}
+            )
+            session.send("show", inputs=[diagnostic])
+            session.send("close-session")
+            stderr = session.expect_exit()
+
+        self.assertEqual(
+            [
+                "× Project folder missing.",
+                "  [Project.RootNotFound]",
+                "  Details: Directory: D:/Projects/demo",
+                "  Try: modpack config set root D:/Projects",
+                "",
+                "After diagnostic.",
+            ],
+            stderr.strip("\r\n").splitlines(),
+        )
 
 
 if __name__ == "__main__":

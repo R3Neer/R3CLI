@@ -83,6 +83,35 @@ internal static class PresentationInput
                 CheckFields(component, ["kind"], ["symbol"]);
                 ReadSymbol(component, fields);
                 break;
+            case "title":
+                CheckFields(component, ["kind", "text"]);
+                fields.Add("text", new PortableValue.Text(GetSingleLine(component, "text")));
+                break;
+            case "section":
+                CheckFields(component, ["kind", "title", "children"], ["count"]);
+                fields.Add("title", new PortableValue.Text(GetSingleLine(component, "title")));
+                fields.Add("children", new PortableValue.Sequence([
+                    .. component.GetProperty("children").EnumerateArray().Select(child => ReadComponent(child, Placement.Block))
+                ]));
+                if (component.TryGetProperty("count", out var count))
+                {
+                    int number = count.GetInt32();
+                    ArgumentOutOfRangeException.ThrowIfNegative(number);
+                    fields.Add("count", new PortableValue.Integer(number));
+                }
+                break;
+            case "banner":
+                CheckFields(component, ["kind", "title"], ["symbol"]);
+                fields.Add("title", new PortableValue.Text(GetSingleLine(component, "title")));
+                ReadSymbol(component, fields);
+                break;
+            case "literal-block":
+                CheckFields(component, ["kind", "content"]);
+                fields.Add("content", new PortableValue.Text(GetString(component, "content")));
+                break;
+            case "diagnostic":
+                ReadDiagnostic(component, fields);
+                break;
             case "table":
                 CheckFields(component, ["kind", "columns", "rows"]);
                 ReadTable(component, fields);
@@ -101,9 +130,42 @@ internal static class PresentationInput
         Placement.Cell => kind is "text" or "subtext" or "colored-text" or "command",
         Placement.Block => kind is "text" or "subtext" or "warning" or "success"
             or "info" or "activity" or "failure" or "colored-text" or "command"
+            or "title" or "section" or "banner" or "literal-block" or "diagnostic"
             or "table" or "view" or "line" or "blank-line" or "field" or "separator" or "tab-leader",
         _ => false
     };
+
+    private static void ReadDiagnostic(JsonElement component, ImmutableDictionary<string, PortableValue>.Builder fields)
+    {
+        CheckFields(component, ["kind", "level", "code", "message"], ["details", "recovery"]);
+        string level = GetString(component, "level");
+        string code = GetSingleLine(component, "code");
+        string message = GetSingleLine(component, "message");
+        if (level is not ("info" or "success" or "warning" or "error"))
+            throw new ArgumentException("Invalid diagnostic level.");
+        if (code.Length == 0 || code.Any(character => char.IsWhiteSpace(character) || character is '[' or ']'))
+            throw new ArgumentException("Invalid diagnostic code.");
+        if (string.IsNullOrWhiteSpace(message) || message != message.Trim())
+            throw new ArgumentException("A diagnostic message must contain text without outer whitespace.");
+
+        fields.Add("level", new PortableValue.Text(level));
+        fields.Add("code", new PortableValue.Text(code));
+        fields.Add("message", new PortableValue.Text(message));
+        if (component.TryGetProperty("details", out _))
+        {
+            string details = GetString(component, "details");
+            if (string.IsNullOrWhiteSpace(details))
+                throw new ArgumentException("A diagnostic detail must contain text.");
+            fields.Add("details", new PortableValue.Text(details));
+        }
+        if (component.TryGetProperty("recovery", out var recovery))
+        {
+            string text = GetString(recovery, "text");
+            if (string.IsNullOrWhiteSpace(text) || text.Any(character => character is '\r' or '\n' or '\u0085' or '\u2028' or '\u2029'))
+                throw new ArgumentException("A diagnostic recovery must contain text on one line.");
+            fields.Add("recovery", ReadComponent(recovery, Placement.Cell));
+        }
+    }
 
     private static PortableValue.Record ReadColour(JsonElement colour)
     {

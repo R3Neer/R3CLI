@@ -9,10 +9,10 @@ internal static class StaticLineLayout
 {
     internal const int ReferenceWidth = 80;
 
-    internal static IEnumerable<Glyph> Text(string text, Style style) =>
-        Text([new Segment(text, style)]);
+    internal static IEnumerable<Glyph> Text(string text, Style style, int availableWidth = ReferenceWidth) =>
+        Text([new Segment(text, style)], availableWidth);
 
-    internal static IEnumerable<Glyph> Text(IReadOnlyList<Segment> fragments)
+    internal static IEnumerable<Glyph> Text(IReadOnlyList<Segment> fragments, int availableWidth = ReferenceWidth)
     {
         var elements = StringInfo.GetTextElementEnumerator(string.Concat(fragments.Select(fragment => fragment.Text)));
         int fragmentIndex = 0;
@@ -28,7 +28,7 @@ internal static class StaticLineLayout
             var style = fragments[fragmentIndex].Style;
             string grapheme = elements.GetTextElement();
             int cells = Cells(grapheme);
-            if (cells <= ReferenceWidth)
+            if (cells <= availableWidth)
             {
                 yield return new Glyph(grapheme, style, cells, grapheme == " ");
             }
@@ -74,7 +74,7 @@ internal static class StaticLineLayout
     internal static int Cells(string text) => new Segment(text, Style.Plain).CellCount();
 
     internal static IEnumerable<Segment[]> Wrap(
-        List<Glyph> logical, string alignment, int continuationIndent = 0, int initialIndent = 0)
+        List<Glyph> logical, string alignment, int continuationIndent = 0, int initialIndent = 0, int availableWidth = ReferenceWidth)
     {
         if (logical.Count == 0)
         {
@@ -87,10 +87,10 @@ internal static class StaticLineLayout
         int indentation = initialIndent;
         while (start < logical.Count)
         {
-            if (indentation + logical[start].Cells > ReferenceWidth)
+            if (indentation + logical[start].Cells > availableWidth)
                 indentation = 0;
 
-            int width = ReferenceWidth - indentation;
+            int width = availableWidth - indentation;
             int end = start;
             int cells = 0;
             int breakAt = -1;
@@ -109,14 +109,14 @@ internal static class StaticLineLayout
 
             // A soft break consumes the first ordinary space and keeps the rest of the run.
             bool soft = end < logical.Count && breakAt > start;
-            yield return FormatRow(logical, start, soft ? breakAt : end, indentation, alignment, soft);
+            yield return FormatRow(logical, start, soft ? breakAt : end, indentation, alignment, soft, availableWidth);
             start = soft ? breakAt + 1 : end;
             indentation = continuationIndent;
         }
     }
 
     private static Segment[] FormatRow(
-        List<Glyph> glyphs, int start, int end, int indentation, string alignment, bool soft)
+        List<Glyph> glyphs, int start, int end, int indentation, string alignment, bool soft, int availableWidth)
     {
         int width = 0;
         int gaps = 0;
@@ -127,7 +127,7 @@ internal static class StaticLineLayout
                 gaps++;
         }
 
-        int extra = ReferenceWidth - indentation - width;
+        int extra = availableWidth - indentation - width;
         int before = indentation + (alignment switch
         {
             "center" => extra / 2,

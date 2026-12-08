@@ -1,0 +1,226 @@
+using Spectre.Console;
+using Spectre.Console.Rendering;
+
+namespace R3Cli;
+
+internal sealed partial class PresentationRenderer
+{
+    private static readonly Style TitleStyle = TokenStyle("title.foreground");
+
+    private static IEnumerable<Segment[]> ComposeRows(IEnumerable<PortableValue.Record> components)
+    {
+        bool hadContent = false;
+        bool pendingGap = false;
+        foreach (var item in components.SelectMany(component => BlockItems(component, 0, 0)))
+        {
+            if (item.Row is null)
+            {
+                pendingGap = hadContent;
+                continue;
+            }
+
+            // Explicit BlankLine stays separate from a pending automatic margin.
+            if (item.Row.Length > 0)
+            {
+                if (pendingGap)
+                    yield return [];
+                pendingGap = false;
+                hadContent = true;
+            }
+            yield return item.Row;
+        }
+    }
+
+    private static IEnumerable<BlockItem> BlockItems(
+        PortableValue.Record component, int depth, int indentation)
+    {
+        string kind = StringField(component, "kind");
+        if (kind == "view")
+        {
+            foreach (var child in Records(component, "children"))
+                foreach (var item in BlockItems(child, depth, indentation))
+                    yield return item;
+            yield break;
+        }
+
+        if (kind == "section")
+        {
+            foreach (var item in SectionItems(component, depth, indentation))
+                yield return item;
+            yield break;
+        }
+
+        int width = StaticLineLayout.ReferenceWidth - indentation;
+        var rows = kind switch
+        {
+            "text" or "subtext" or "colored-text" or "command" => InlineLines(component, width),
+            "warning" or "success" or "info" or "activity" or "failure" =>
+                MessageLines(kind, (PortableValue.Record)component.Fields["body"], width),
+            "title" => TitleRows(StringField(component, "text"), width),
+            "banner" => BannerRows(component, width),
+            "literal-block" => LiteralRows(component, width),
+            "diagnostic" => DiagnosticRows(component, width),
+            "table" => TableLines(component.Fields),
+            "line" => LineRows(component, width),
+            "tab-leader" => StaticLineLayout.Wrap(
+                LeaderGlyphs(component, 0, width).ToList(), "left", availableWidth: width),
+            "blank-line" => (IEnumerable<Segment[]>)[[]],
+            "field" => FieldRows(component, width),
+            "separator" => RuleRows(OptionalString(component, "symbol") ?? "─", width),
+            _ => throw new ArgumentException($"Unsupported component kind '{kind}'.")
+        };
+
+        foreach (var row in rows)
+            yield return AtIndent(row, indentation);
+
+        if (kind is "banner" or "literal-block" or "diagnostic" or "table")
+            yield return default;
+    }
+
+    private static IEnumerable<BlockItem> SectionItems(
+        PortableValue.Record section, int depth, int indentation)
+    {
+        if (depth > 0)
+            yield return default;
+
+        int width = StaticLineLayout.ReferenceWidth - indentation;
+        string? count = section.Fields.TryGetValue("count", out var value) && value is PortableValue.Integer number
+            ? FormattableString.Invariant($"{number.Value}. ") : null;
+        foreach (var row in TitleRows(StringField(section, "title"), width, count))
+            yield return AtIndent(row, indentation);
+
+        var children = Records(section, "children").ToArray();
+        string pattern = depth switch
+        {
+            0 when children.Any(ContainsSection) => "═",
+            0 or 1 => "─",
+            _ => "-"
+        };
+        foreach (var row in RuleRows(pattern, width))
+            yield return AtIndent(row, indentation);
+
+        int childIndent = Math.Min(indentation + 2, StaticLineLayout.ReferenceWidth - 8);
+        foreach (var child in children)
+            foreach (var item in BlockItems(child, depth + 1, childIndent))
+                yield return item;
+
+        yield return default;
+    }
+
+    private static bool ContainsSection(PortableValue.Record record) =>
+        StringField(record, "kind") switch
+        {
+            "section" => true,
+            "view" => Records(record, "children").Any(ContainsSection),
+            _ => false
+        };
+
+    private static IEnumerable<Segment[]> TitleRows(string title, int width, string? counter = null)
+    {
+        if (title.Length == 0 && counter is null)
+            return [];
+
+        var content = new List<Segment>();
+        if (counter is not null)
+            content.Add(new Segment(counter, SecondaryStyle));
+        content.Add(new Segment(EscapeDisplay(title), TitleStyle));
+
+        return StaticLineLayout.Wrap(StaticLineLayout.Text(content, width).ToList(), "left", availableWidth: width);
+    }
+
+    private static IEnumerable<Segment[]> BannerRows(PortableValue.Record banner, int width)
+    {
+        string pattern = OptionalString(banner, "symbol") ?? "=";
+        var rule = RuleRows(pattern, width).ToArray();
+        foreach (var row in rule)
+            yield return row;
+        foreach (var row in TitleRows(StringField(banner, "title"), width))
+            yield return row;
+        foreach (var row in rule)
+            yield return row;
+    }
+
+    private static IEnumerable<Segment[]> LiteralRows(PortableValue.Record block, int width)
+    {
+        Style style = TokenStyle("text.foreground");
+        int padding = Math.Min(1, (width - 1) / 2);
+        int innerWidth = width - 2 * padding;
+        string content = EscapeDisplay(StringField(block, "content"), keepTabs: true);
+        var rows = new List<Segment[]>();
+        foreach (var line in content.Split('\n'))
+            rows.AddRange(StaticLineLayout.Wrap(LiteralGlyphs(line, style, innerWidth), "left",
+                availableWidth: innerWidth));
+
+        int widest = rows.Max(row => row.Sum(part => part.CellCount()));
+        foreach (var row in rows)
+        {
+            int remainder = widest - row.Sum(part => part.CellCount());
+            yield return [Plain(new string(' ', padding)), .. row, Plain(new string(' ', padding + remainder))];
+        }
+    }
+
+    private static List<StaticLineLayout.Glyph> LiteralGlyphs(string line, Style style, int width)
+    {
+        var result = new List<StaticLineLayout.Glyph>();
+        string[] chunks = line.Split('\t');
+        int position = 0;
+        for (int index = 0; index < chunks.Length; index++)
+        {
+            if (index > 0)
+            {
+                int spaces = 4 - (position % 4);
+                for (int cell = 0; cell < spaces; cell++)
+                    result.Add(new StaticLineLayout.Glyph(" ", style, 1, false));
+                position += spaces;
+            }
+
+            foreach (var glyph in StaticLineLayout.Text(chunks[index], style, width))
+            {
+                result.Add(glyph with { CanBreak = false });
+                position += glyph.Cells;
+            }
+        }
+        return result;
+    }
+
+    private static IEnumerable<Segment[]> DiagnosticRows(PortableValue.Record diagnostic, int width)
+    {
+        string level = StringField(diagnostic, "level");
+        var summary = Description.AsRecord(new Text(StringField(diagnostic, "message")).ToDescription());
+        foreach (var row in MessageLines(level == "error" ? "failure" : level, summary, width))
+            yield return row;
+
+        foreach (var row in DiagnosticDetailRows($"[{StringField(diagnostic, "code")}]", width))
+            yield return row;
+
+        if (OptionalString(diagnostic, "details") is { } details)
+        {
+            var lines = EscapeDisplay(details).Split('\n');
+            for (int index = 0; index < lines.Length; index++)
+                foreach (var row in DiagnosticDetailRows((index == 0 ? "Details: " : "") + lines[index], width))
+                    yield return row;
+        }
+
+        if (diagnostic.Fields.TryGetValue("recovery", out var value) && value is PortableValue.Record recovery)
+        {
+            var recoveryText = new Segment(DisplayText(recovery), InlineStyle(recovery));
+            foreach (var row in DiagnosticDetailRows("Try: ", width, recoveryText))
+                yield return row;
+        }
+    }
+
+    private static IEnumerable<Segment[]> DiagnosticDetailRows(string line, int width, Segment? suffix = null)
+    {
+        int indentation = Math.Min(2, width - 1);
+        var prefix = new Segment(line, SecondaryStyle);
+        var glyphs = suffix is null
+            ? StaticLineLayout.Text([prefix], width).ToList()
+            : StaticLineLayout.Text([prefix, suffix], width).ToList();
+        return StaticLineLayout.Wrap(glyphs, "left", indentation, indentation, width);
+    }
+
+    private static BlockItem AtIndent(Segment[] row, int indentation) =>
+        new(indentation > 0 && row.Length > 0 ? [Plain(new string(' ', indentation)), .. row] : row);
+
+    private readonly record struct BlockItem(Segment[]? Row);
+}
