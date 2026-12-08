@@ -446,9 +446,11 @@ def _window_test_requests():
     ]
 
 
-def _capture_conpty(folder, mode, command, environment, width, *, resize=False):
+def _capture_conpty(
+    folder, mode, command, environment, width, *, resize=False, driver_source=CONPTY_DRIVER
+):
     driver = folder / "bridge driver.py"
-    driver.write_text(CONPTY_DRIVER, encoding="utf-8")
+    driver.write_text(driver_source, encoding="utf-8")
     child = ["-B", str(driver), str(folder), mode, *command]
     environment_block = "\0".join(f"{key}={value}" for key, value in environment.items()) + "\0"
     console = PTY(width, 24, backend=Backend.ConPTY)
@@ -479,6 +481,110 @@ def _capture_conpty(folder, mode, command, environment, width, *, resize=False):
         return VT_CSI.sub("", "".join(chunks))
     finally:
         console.cancel_io()
+
+
+CONPTY_REPAINT_DRIVER = r"""
+import ctypes
+from ctypes import wintypes
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+
+class Coordinate(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_short), ("y", ctypes.c_short)]
+
+
+def visible_rows(kernel, handle):
+    rows = []
+    for row in range(24):
+        cell_buffer = ctypes.create_unicode_buffer(43)
+        count = wintypes.DWORD()
+        if not kernel.ReadConsoleOutputCharacterW(
+            handle, cell_buffer, 42, Coordinate(0, row), ctypes.byref(count)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        rows.append(cell_buffer[:count.value].rstrip())
+    while rows and not rows[-1]:
+        rows.pop()
+    return rows
+
+
+folder = Path(sys.argv[1])
+command = sys.argv[3:]
+kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel.CreateFileW.argtypes = [
+    wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+    wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+]
+kernel.CreateFileW.restype = wintypes.HANDLE
+kernel.ReadConsoleOutputCharacterW.argtypes = [
+    wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, Coordinate, ctypes.POINTER(wintypes.DWORD),
+]
+kernel.ReadConsoleOutputCharacterW.restype = wintypes.BOOL
+kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+
+screen = kernel.CreateFileW("CONOUT$", 0xC0000000, 3, None, 3, 0, None)
+if screen in (None, ctypes.c_void_p(-1).value):
+    raise ctypes.WinError(ctypes.get_last_error())
+
+snapshots = {}
+handles = {}
+try:
+    with (folder / "protocol.ndjson").open("wb") as responses:
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as bridge:
+            try:
+                print("Outside before", flush=True)
+                for line in (folder / "requests.ndjson").read_bytes().splitlines():
+                    request = json.loads(line)
+                    identifier = request["id"]
+                    if identifier == 8:
+                        print("External output", flush=True)
+                    if "handle" in request:
+                        request["handle"] = handles[request["handle"]]
+                    bridge.stdin.write(json.dumps(request).encode("utf-8") + b"\n")
+                    bridge.stdin.flush()
+
+                    frame = bridge.stdout.readline()
+                    if not frame:
+                        raise AssertionError(f"Missing reply to request {identifier}")
+                    responses.write(frame)
+                    responses.flush()
+                    reply = json.loads(frame)
+                    if reply.get("ok") and request["op"] == "show":
+                        handles[f"root-{len(handles) + 1}"] = reply["handle"]
+                    snapshots[str(identifier)] = visible_rows(kernel, screen)
+                bridge.stdin.close()
+                exit_code = bridge.wait(timeout=15)
+                (folder / "snapshot.json").write_text(json.dumps(snapshots), encoding="utf-8")
+                raise SystemExit(exit_code)
+            finally:
+                if bridge.poll() is None:
+                    bridge.kill()
+finally:
+    kernel.CloseHandle(screen)
+"""
+
+
+def _repaint_test_requests():
+    def request(identifier, operation, **fields):
+        return {"version": 1, "id": identifier, "op": operation, **fields}
+
+    def prompts(*labels):
+        return [_description(_line(label)) for label in labels]
+
+    return [
+        request(1, "open", output="stderr"),
+        request(2, "show", inputs=prompts("Old A", "Old B", "Old C")),
+        request(3, "show", inputs=prompts("Keep visible")),
+        request(4, "update", handle="root-1", inputs=prompts("Short")),
+        request(5, "close", handle="root-2"),
+        request(6, "update", handle="root-1", inputs=prompts("Tall A", "Tall B", "Tall C", "Tall D")),
+        request(7, "remove", handle="root-2"),
+        request(8, "update", handle="root-1", inputs=prompts("Stable after external")),
+        request(9, "close-session"),
+    ]
 
 
 class RunningSession:
@@ -1141,6 +1247,55 @@ number = "left"
         self.assertNotIn("File:", stderr)
         self.assertNotIn("\x1b", stderr)
         self.assertRegex(stderr, r"(?m)^[ \t]*!\s+\S")
+
+
+    @unittest.skipUnless(os.name == "nt" and PTY is not None, "Requires Windows and pywinpty")
+    def test_terminal_repaint_only_changes_owned_screen_rows(self):
+        requests = _repaint_test_requests()
+        for request in requests:
+            self.assert_schema(SESSION, request)
+        settings = '[output]\ncolour = "never"\ncharacters = "ascii"\nmotion = "always"\n'
+        with TemporaryDirectory(prefix="r3cli repaint conpty ") as temporary:
+            folder = Path(temporary)
+            config = _configuration_file(folder, settings)
+            (folder / "requests.ndjson").write_bytes(
+                b"".join(json.dumps(request).encode("utf-8") + b"\n" for request in requests)
+            )
+            _capture_conpty(
+                folder,
+                "repaint",
+                [*self.command, "--session", "--config", str(config)],
+                self.environment,
+                42,
+                driver_source=CONPTY_REPAINT_DRIVER,
+            )
+            frames = (folder / "protocol.ndjson").read_bytes().splitlines(keepends=True)
+            snapshots = json.loads((folder / "snapshot.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(len(requests), len(frames))
+        for request, frame in zip(requests, frames):
+            self.assertTrue(frame.endswith(b"\n"))
+            self.assertFalse(frame.endswith(b"\r\n"))
+            reply = _json(frame)
+            self.assert_schema(SESSION, reply)
+            self.assertEqual(request["id"], reply["id"])
+            self.assertEqual(request["op"], reply["op"])
+            self.assertIs(reply["ok"], True)
+
+        before = ["Outside before"]
+        tall = ["Tall A", "Tall B", "Tall C", "Tall D"]
+        expected = {
+            "2": before + ["Old A", "Old B", "Old C"],
+            "3": before + ["Old A", "Old B", "Old C", "Keep visible"],
+            "4": before + ["Short", "Keep visible"],
+            "5": before + ["Short", "Keep visible"],
+            "6": before + tall + ["Keep visible"],
+            "7": before + tall,
+            "8": before + tall + ["External output", "Stable after external"],
+        }
+        for identifier, rows in expected.items():
+            with self.subTest(operation=requests[int(identifier) - 1]["op"], request=identifier):
+                self.assertEqual(rows, snapshots[identifier])
 
 
 if __name__ == "__main__":

@@ -102,6 +102,9 @@ internal sealed class OutputSession(
         WidthProvider(channel), configuration, applyOuterSpacing);
     private bool _disposed;
     private bool _changingPlacement;
+    private readonly TerminalRepaint? _repaint = channel is { } selected && OperatingSystem.IsWindows()
+        ? new TerminalRepaint(selected) : null;
+    private readonly List<ViewHandle> _regionRoots = [];
     private MountedViews? _mounted;
     private MountedViews Placements => _mounted ??= new MountedViews(this);
 
@@ -161,7 +164,7 @@ internal sealed class OutputSession(
             try
             {
                 using var change = prepare();
-                _renderer.Write(_renderer.Prepare(change.Snapshot, isUpdate));
+                Present(change, isUpdate);
                 change.Commit();
                 return change.Handle;
             }
@@ -170,6 +173,43 @@ internal sealed class OutputSession(
                 _changingPlacement = false;
             }
         }
+    }
+
+    private void Present(MountedViews.PlacementChange change, bool isUpdate)
+    {
+        if (_repaint is null)
+        {
+            _renderer.Write(_renderer.Prepare(change.Snapshot, isUpdate));
+            return;
+        }
+
+        if (configuration.Motion != "never")
+        {
+            if (_regionRoots.Count > 0 && (!isUpdate || _regionRoots.Contains(change.RootHandle)))
+            {
+                ViewHandle[] selected = isUpdate ? [.. _regionRoots] : [.. _regionRoots, change.RootHandle];
+                var region = _renderer.Prepare(change.SnapshotRegion(selected), isUpdate: false);
+                if (_repaint.TryReplace(region, _renderer.Write))
+                {
+                    if (!isUpdate)
+                        _regionRoots.Add(change.RootHandle);
+                    return;
+                }
+            }
+
+            if (!isUpdate)
+            {
+                var response = _renderer.Prepare(change.Snapshot, isUpdate: false);
+                _regionRoots.Clear();
+                if (_repaint.WriteAndOwn(response, _renderer.Write))
+                    _regionRoots.Add(change.RootHandle);
+                return;
+            }
+        }
+
+        var stable = _renderer.Prepare(change.Snapshot, isUpdate);
+        _regionRoots.Clear();
+        _repaint.WriteStable(() => _renderer.Write(stable));
     }
 
     internal void Close(ViewHandle view)
@@ -186,7 +226,30 @@ internal sealed class OutputSession(
         lock (_gate)
         {
             CheckPlacementAllowed();
-            Placements.Remove(view);
+            using var change = Placements.PrepareRemove(view);
+            if (change is null)
+                return;
+
+            _changingPlacement = true;
+            try
+            {
+                if (_repaint is not null && _regionRoots.Contains(change.RootHandle))
+                {
+                    var region = _renderer.Prepare(change.SnapshotRegion(_regionRoots), isUpdate: false);
+                    if (_repaint.TryReplace(region, _renderer.Write))
+                        _regionRoots.Remove(change.Handle);
+                    else
+                    {
+                        _regionRoots.Clear();
+                        _repaint.Relinquish();
+                    }
+                }
+                change.Commit();
+            }
+            finally
+            {
+                _changingPlacement = false;
+            }
         }
     }
 
@@ -197,6 +260,7 @@ internal sealed class OutputSession(
             if (_disposed)
                 return;
             CheckPlacementAllowed();
+            _repaint?.Relinquish();
             _mounted?.Dispose();
             writer.Flush();
             if (ownsWriter)

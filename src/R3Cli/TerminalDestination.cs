@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace R3Cli;
 
-internal static class TerminalDestination
+internal static partial class TerminalDestination
 {
     private const uint WindowsStdout = unchecked((uint)-11);
     private const uint WindowsStderr = unchecked((uint)-12);
