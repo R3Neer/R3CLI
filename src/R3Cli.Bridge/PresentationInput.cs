@@ -1,0 +1,174 @@
+using System.Collections.Immutable;
+using System.Text;
+using System.Text.Json;
+using R3Cli;
+
+namespace R3Cli.Bridge;
+
+internal static class PresentationInput
+{
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+    internal static ComponentDescription Read(JsonElement document)
+    {
+        CheckFields(document, ["version", "component"]);
+        if (document.GetProperty("version").GetInt32() != 1)
+            throw new ArgumentException("Unsupported presentation version.");
+
+        var record = ReadComponent(document.GetProperty("component"), Placement.Block);
+        string kind = ((PortableValue.Text)record.Fields["kind"]).Value;
+        return new(kind, new(record.Fields.Remove("kind")));
+    }
+
+    private static PortableValue.Record ReadComponent(JsonElement component, Placement placement)
+    {
+        string kind = GetString(component, "kind");
+        if (!Allows(placement, kind))
+            throw new ArgumentException("The component kind is unsupported in this position.");
+
+        var fields = ImmutableDictionary.CreateBuilder<string, PortableValue>(StringComparer.Ordinal);
+        fields.Add("kind", new PortableValue.Text(kind));
+        switch (kind)
+        {
+            case "text":
+            case "subtext":
+                CheckFields(component, ["kind", "text"], ["alignment"]);
+                fields.Add("text", new PortableValue.Text(GetString(component, "text")));
+                ReadAlignment(component, fields, isColumn: false);
+                break;
+            case "warning":
+            case "success":
+                CheckFields(component, ["kind", "body"]);
+                fields.Add("body", ReadComponent(component.GetProperty("body"), Placement.Body));
+                break;
+            case "view":
+            case "line":
+                string childProperty = kind == "view" ? "children" : "items";
+                CheckFields(component, ["kind", childProperty], kind == "line" ? ["alignment"] : []);
+                if (kind == "line")
+                    ReadAlignment(component, fields, isColumn: false);
+                fields.Add(childProperty, new PortableValue.Sequence([
+                    .. component.GetProperty(childProperty).EnumerateArray().Select(child =>
+                        ReadComponent(child, kind == "view" ? Placement.Block : Placement.Inline))
+                ]));
+                break;
+            case "blank-line":
+                CheckFields(component, ["kind"]);
+                break;
+            case "field":
+                CheckFields(component, ["kind", "label", "text"], ["separator"]);
+                fields.Add("label", new PortableValue.Text(GetSingleLine(component, "label")));
+                fields.Add("text", new PortableValue.Text(GetSingleLine(component, "text")));
+                if (component.TryGetProperty("separator", out var separator))
+                    fields.Add("separator", ReadComponent(separator, Placement.Leader));
+                break;
+            case "tab-leader":
+                CheckFields(component, ["kind", "width"], ["symbol"]);
+                int width = component.GetProperty("width").GetInt32();
+                ArgumentOutOfRangeException.ThrowIfNegative(width);
+                fields.Add("width", new PortableValue.Integer(width));
+                ReadSymbol(component, fields);
+                break;
+            case "separator":
+                CheckFields(component, ["kind"], ["symbol"]);
+                ReadSymbol(component, fields);
+                break;
+            case "table":
+                CheckFields(component, ["kind", "columns", "rows"]);
+                ReadTable(component, fields);
+                break;
+            default:
+                throw new ArgumentException("Unsupported replay component.");
+        }
+        return new(fields.ToImmutable());
+    }
+
+    private static bool Allows(Placement placement, string kind) => placement switch
+    {
+        Placement.Body => kind is "text" or "subtext",
+        Placement.Inline => kind is "text" or "subtext" or "tab-leader",
+        Placement.Leader => kind == "tab-leader",
+        Placement.Block => kind is "text" or "subtext" or "warning" or "success"
+            or "table" or "view" or "line" or "blank-line" or "field" or "separator" or "tab-leader",
+        _ => false
+    };
+
+    private static void ReadTable(JsonElement component, ImmutableDictionary<string, PortableValue>.Builder fields)
+    {
+        ImmutableArray<PortableValue> columns = [.. component.GetProperty("columns").EnumerateArray().Select(column =>
+        {
+            CheckFields(column, ["header", "alignment"]);
+            var values = ImmutableDictionary.CreateBuilder<string, PortableValue>(StringComparer.Ordinal);
+            values.Add("header", new PortableValue.Text(GetSingleLine(column, "header")));
+            ReadAlignment(column, values, isColumn: true);
+            return new PortableValue.Record(values.ToImmutable());
+        })];
+
+        ImmutableArray<PortableValue> rows = [.. component.GetProperty("rows").EnumerateArray().Select(row =>
+        {
+            ImmutableArray<PortableValue> cells = [.. row.EnumerateArray().Select(cell =>
+                ReadComponent(cell, Placement.Body))];
+            if (cells.Length != columns.Length)
+                throw new ArgumentException("The row width does not match the columns.");
+            return new PortableValue.Sequence(cells);
+        })];
+
+        if (columns.IsEmpty || rows.IsEmpty)
+            throw new ArgumentException("A table needs at least one column and one row.");
+
+        fields.Add("columns", new PortableValue.Sequence(columns));
+        fields.Add("rows", new PortableValue.Sequence(rows));
+    }
+
+    private static void ReadSymbol(JsonElement component, ImmutableDictionary<string, PortableValue>.Builder fields)
+    {
+        if (!component.TryGetProperty("symbol", out _))
+            return;
+
+        var symbol = new Symbol(GetString(component, "symbol"));
+        fields.Add("symbol", new PortableValue.Text(symbol.Value));
+    }
+
+    private static void ReadAlignment(JsonElement component, ImmutableDictionary<string, PortableValue>.Builder fields, bool isColumn)
+    {
+        if (!component.TryGetProperty("alignment", out _))
+            return;
+
+        string alignment = GetString(component, "alignment");
+        if (alignment is not ("left" or "center" or "right") && alignment != (isColumn ? "auto" : "justify"))
+            throw new ArgumentException("Invalid presentation alignment.");
+
+        fields.Add("alignment", new PortableValue.Text(alignment));
+    }
+
+    private static void CheckFields(JsonElement element, string[] required, string[]? optional = null)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in element.EnumerateObject())
+        {
+            if (!seen.Add(property.Name) || (!required.Contains(property.Name) && optional?.Contains(property.Name) != true))
+                throw new ArgumentException("Unexpected or duplicate presentation property.");
+        }
+        if (!required.All(seen.Contains))
+            throw new ArgumentException("A required presentation property is missing.");
+    }
+
+    private static string GetString(JsonElement element, string field)
+    {
+        string value = element.GetProperty(field).GetString()
+            ?? throw new ArgumentException($"A string is required at '{field}'.");
+        StrictUtf8.GetByteCount(value);
+        return value;
+    }
+
+    private static string GetSingleLine(JsonElement element, string field)
+    {
+        string value = GetString(element, field);
+        if (value.Any(character => char.IsControl(character) || character is '\u061c' or '\u200e' or '\u200f'
+            or (>= '\u202a' and <= '\u202e') or (>= '\u2066' and <= '\u2069')))
+            throw new ArgumentException($"Controls are invalid at '{field}'.");
+        return value;
+    }
+
+    private enum Placement { Block, Inline, Body, Leader }
+}

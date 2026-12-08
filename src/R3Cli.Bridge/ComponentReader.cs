@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Text.Json;
 using R3Cli;
 
@@ -9,7 +8,7 @@ internal static class ComponentReader
     internal static IComponent Read(JsonElement input) => input.GetProperty("mode").GetString() switch
     {
         "construct" => Construct(input.GetProperty("component")),
-        "description" => Replay(input.GetProperty("document")),
+        "description" => new ReplayedComponent(PresentationInput.Read(input.GetProperty("document"))),
         _ => throw new ArgumentException("Unsupported input mode.")
     };
 
@@ -19,24 +18,6 @@ internal static class ComponentReader
         "table" => ConstructTable(component),
         _ => throw new ArgumentException("Unsupported construction kind in this slice.")
     };
-
-    private static IComponent Replay(JsonElement document)
-    {
-        if (document.GetProperty("version").GetInt32() != 1)
-            throw new ArgumentException("Unsupported presentation version.");
-
-        var component = document.GetProperty("component");
-        var description = Kind(component) switch
-        {
-            "text" or "subtext" => Body(component).ToDescription(),
-            "warning" => new Warning(Body(component.GetProperty("body"))).ToDescription(),
-            "success" => new Success(Body(component.GetProperty("body"))).ToDescription(),
-            "table" => ReplayTable(component),
-            _ => throw new ArgumentException("Unsupported replay kind in this slice.")
-        };
-
-        return new ReplayedComponent(description);
-    }
 
     private static Table ConstructTable(JsonElement component)
     {
@@ -76,38 +57,6 @@ internal static class ComponentReader
                 throw new ArgumentException("A row is missing a schema field.");
             return Row.FromFields(values);
         }));
-    }
-
-    private static ComponentDescription ReplayTable(JsonElement component)
-    {
-        var columns = component.GetProperty("columns").EnumerateArray().Select(column =>
-        {
-            string header = new Column(GetText(column, "header"), 0).Header;
-            var fields = ImmutableDictionary<string, PortableValue>.Empty
-                .Add("header", new PortableValue.Text(header))
-                .Add("alignment", new PortableValue.Text(column.TryGetProperty("alignment", out var alignment)
-                    ? ReadAlignment(alignment.GetString()).ToString().ToLowerInvariant() : "auto"));
-            return (PortableValue)new PortableValue.Record(fields);
-        }).ToImmutableArray();
-
-        var rows = component.GetProperty("rows").EnumerateArray().Select(row =>
-        {
-            var cells = row.EnumerateArray().Select(cell =>
-            {
-                var body = Body(cell).ToDescription();
-                return (PortableValue)new PortableValue.Record(body.Fields.Fields.Add("kind", new PortableValue.Text(body.Kind)));
-            }).ToImmutableArray();
-            if (cells.Length != columns.Length)
-                throw new ArgumentException("The row width does not match the columns.");
-            return (PortableValue)new PortableValue.Sequence(cells);
-        }).ToImmutableArray();
-
-        if (rows.IsEmpty || columns.IsEmpty)
-            throw new ArgumentException("A table needs at least one column and one row.");
-
-        return new ComponentDescription("table", new PortableValue.Record(ImmutableDictionary<string, PortableValue>.Empty
-            .Add("columns", new PortableValue.Sequence(columns))
-            .Add("rows", new PortableValue.Sequence(rows))));
     }
 
     private static object? ReadValue(JsonElement value, string? type)

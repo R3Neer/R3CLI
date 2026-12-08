@@ -12,13 +12,13 @@ public static class Output
     public static OutputScope Use(TextWriter writer) => Push(new(writer ?? throw new ArgumentNullException(nameof(writer))));
 
     public static ViewHandle Show(params IEnumerable<ComponentInput> content) =>
-        Show(content.Select(Normalize));
+        Show(ContentCapture.Blocks(content));
 
     public static ViewHandle Show(IEnumerable<IComponent> content) =>
         (Current.Value?.Session ?? throw new InvalidOperationException("Open an output scope before showing content.")).Show(content);
 
     public static ViewHandle Update(this ViewHandle view, params IEnumerable<ComponentInput> content) =>
-        Update(view, content.Select(Normalize));
+        Update(view, ContentCapture.Blocks(content));
 
     public static ViewHandle Update(this ViewHandle view, IEnumerable<IComponent> content) =>
         view.Session.Update(view, content);
@@ -29,13 +29,6 @@ public static class Output
     public static ViewHandle Show(this IComponent component) => Show(Enumerable.Repeat(component, 1));
     public static string ToJson(this IComponent component) => component.ToDescription().ToJson();
     public static string ToJson(this ComponentDescription description) => Description.ToJson(description);
-
-    private static IComponent Normalize(ComponentInput input) => input.Value switch
-    {
-        IComponent component => component,
-        string text => new Text(text),
-        _ => throw new ArgumentException("Expected a component or string.")
-    };
 
     private static OutputScope Push(OutputSession session)
     {

@@ -13,10 +13,32 @@ Validate the path from the C# presentation API to terminal output and portable d
 1. Build a C# library and a bridge executable with the pinned SDK. Construct a Warning and a Table through the public C# API. Preserve source values separately from captured cell presentation.
 2. Run the same report as human output, a structured result and a presentation JSON document. Validate each JSON document against its existing versioned schema. Check the separation between stdout and stderr.
 3. Exercise the versioned session protocol from an independent Python process. Verify opening, showing, updating, closing, removing, error responses and disconnect. Include construction input and presentation replay. Use append-only snapshots when in-place updates are unavailable.
-4. After the independent acceptance tests pass, assign separate ownership to component construction and layout, output lifetime and terminal behavior, portable data and adapters, and acceptance tests. Integrate small compiling changes and run the cross-process suite after each integration.
+4. Assign separate ownership to component construction, layout and output, portable data and adapters, and independent acceptance tests. Integrate small compiling changes and run the cross-process suite after each integration.
 
 The first slice covers a small set of documented components and a single presentation destination per bridge session. Full component coverage, binding and animation, advanced layout, native adapter distribution and the deployment decision follow the slice. Command parsing, command registration and generated help are outside this implementation plan.
 
+
+## Milestones
+
+A milestone closes after its acceptance check passes and the baseline suite stays green. Work on one milestone at a time. Reviewers derive cases from the public contracts and exercise the compiled boundary. Component/layout, output/terminal and data/adapter changes have separate owners, with one integration owner for shared contracts.
+
+| Milestone | Deliverable | Acceptance check |
+|---|---|---|
+| 0. Vertical slice | C# warning and table, byte size, three report modes and local session | Six independent tests against the bridge executable |
+| 1. Static composition | Line, BlankLine, Field, TabLeader, Separator and View input and export | A composite round trip through the session, exact blank lines and rejection before output |
+| 2. Text and messages | Styled text, tokens, named messages, alignment, wrapping and Unicode cell measurement | Fixed-width fixtures at several widths plus plain and colour-capable output |
+| 3. Static blocks | Title, Section, Banner, LiteralBlock and Diagnostic | Nested section spacing and component JSON validated by schema |
+| 4. Data views | Table layout completion, Tree construction, compact display and narrow fallbacks | Wide and narrow snapshots from the same source, with structured values preserved |
+| 5. Output configuration | Theme and TOML loading, destination capability policy and captured writers | Independent channel tests, theme precedence and escaped output on redirected files |
+| 6. Mounted views | View identity, nested handles and safe editable-region ownership | PTY update, close/remove and loss-of-cursor-ownership scenarios, plus redirected snapshots |
+| 7. Dynamic presentation | Manual and timed loading displays, State and Bind | Deterministic clock tests, stable output policy and cancellation on close |
+| 8. Presentation help | Command and diagnostic help presentation using supplied definitions | Render and schema tests for supplied help, with section filtering and no generated command metadata |
+| 9. Portable data | Remaining semantic values, structured-result and presentation codecs | Round-trip fixtures checked against schemas and preservation of original values |
+| 10. Python and PowerShell | Language facades and one-shot results plus live session clients | Public API smoke tests in both runtimes, including redirected structured data |
+| 11. Nushell | Value facade and plugin-owned session with automatic lifecycle | Real-shell pipeline and process teardown tests across consecutive commands |
+| 12. Integration | Build/package validation, conformance matrix and a representative application example | Clean installation from build artifacts and end-to-end checks for all four language entry points |
+
+The milestones implement the accepted presentation surface and its consumers. The Command System, adapter-side derivation and public release are separate work. Finish the baseline on the pinned SDK and verify the host packaging mode when integrating the adapters.
 ## Example
 
 The same report exposes `demo.jar` and `2 KiB` in human and presentation output. Its structured result preserves `2048` under the logical type `bytesize`. The diagnostic remains on stderr in every report mode.
@@ -34,6 +56,6 @@ dotnet build src/R3Cli.Bridge/R3Cli.Bridge.csproj
 python -B tests/test_presentation_vertical_slice.py --bridge src/R3Cli.Bridge/bin/Debug/net11.0/R3Cli.Bridge.dll -v
 ```
 
-The six black-box cases cover the three report modes, live NDJSON requests and replies, invalid input without partial output, and disconnect with an open view. The runner validates messages and reports against the four version 1 schemas. An interactive run in a Windows pseudoterminal also displays the header rule, data row and diagnostic.
+The black-box suite covers the three report modes, live NDJSON requests and replies, invalid input without partial output, and disconnect with an open view. Static composition cases check ordered children, explicit spacing, tab stops, visible control escaping and rejection of an invalid child before any output. The runner validates messages and reports against the four version 1 schemas. An interactive run in a Windows pseudoterminal also displays the header rule, data row and diagnostic.
 
-The bridge exercises a subset of the schemas. It constructs Warning and Table and replays text, subtext, Warning, Success and simple tables. Updates write stable snapshots and keep the original handle. The first slice keeps cursor positioning disabled, including on an interactive terminal. Browser previews and the component references describe the full design. The demo supplies a fixed structured result schema and projects real source values from its table.
+The bridge exercises a subset of the schemas. It constructs Warning and Table and replays text, subtext, Warning, Success, simple tables, Line, BlankLine, Field, TabLeader, Separator and View. In static composition, View contributes its initial children. Mounted identities belong to milestone 6. Updates write stable snapshots and keep the original handle. The first slice keeps cursor positioning disabled, including on an interactive terminal. Browser previews and the component references describe the full design. The demo supplies a fixed structured result schema and projects real source values from its table.

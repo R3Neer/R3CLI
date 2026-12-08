@@ -98,6 +98,55 @@ def _table(field="name"):
     }
 
 
+def _description(component):
+    return {"mode": "description", "document": {"version": 1, "component": component}}
+
+
+def _line(text):
+    return {"kind": "line", "items": [{"kind": "text", "text": text}]}
+
+
+def _field_with_leader(label, text, width):
+    return {
+        "kind": "field",
+        "label": label,
+        "text": text,
+        "separator": {"kind": "tab-leader", "width": width, "symbol": "."},
+    }
+
+
+def _static_view():
+    return _description({
+        "kind": "view",
+        "children": [
+            {
+                "kind": "line",
+                "items": [
+                    {"kind": "text", "text": "Project: "},
+                    {"kind": "subtext", "text": "demo"},
+                ],
+            },
+            {"kind": "blank-line"},
+            {"kind": "blank-line"},
+            _field_with_leader("Files", "12", 14),
+            _field_with_leader("Archives", "2", 14),
+            _field_with_leader("Already past the target", "3", 14),
+            {"kind": "field", "label": "State", "text": "Stable"},
+            {"kind": "separator", "symbol": "=-"},
+            _line("Ready"),
+        ],
+    })
+
+
+def _invalid_static_view():
+    return _description({
+        "kind": "view",
+        "children": [
+            _line("This content must not be written"),
+            {"kind": "line", "items": [{"kind": "blank-line"}]},
+        ],
+    })
+
 class RunningSession:
     """A session client that demands each reply before it sends its next request."""
 
@@ -121,10 +170,13 @@ class RunningSession:
             self.lines.put(line)
         self.lines.put(b"")
 
-    def send(self, operation, *, success=True, separator=b"\n", **fields):
+    def send(
+        self, operation, *, success=True, separator=b"\n", validate_request=True, **fields
+    ):
         self.request_id += 1
         request = {"version": 1, "id": self.request_id, "op": operation, **fields}
-        self.checks.assert_schema(SESSION, request)
+        if validate_request:
+            self.checks.assert_schema(SESSION, request)
         frame = json.dumps(request, ensure_ascii=False).encode("utf-8")
         self.process.stdin.write(frame + separator)
         self.process.stdin.flush()
@@ -305,6 +357,61 @@ class PresentationVerticalSlice(unittest.TestCase):
             session.send("show", inputs=[_warning(message)])
             self.assertIn(message, session.expect_exit(disconnect=True))
 
+
+    def test_static_replay_view_preserves_order_spacing_and_tab_stops(self):
+        with RunningSession(self) as session:
+            session.send("open", output="stderr")
+            self.assertTrue(session.send("show", inputs=[_static_view()])["handle"])
+            session.send("close-session")
+            stderr = session.expect_exit()
+
+        lines = stderr.strip("\r\n").splitlines()
+        self.assertEqual(
+            [
+                "Project: demo",
+                "",
+                "",
+                "Files.........12",
+                "Archives......2",
+                "Already past the target 3",
+                "State: Stable",
+                "=-" * 40,
+                "Ready",
+            ],
+            lines,
+        )
+
+    def test_static_replay_escapes_text_controls_without_losing_line_breaks(self):
+        component = _line("Esc: \x1b[31mred\tend\r\nNext line")
+        with RunningSession(self) as session:
+            session.send("open", output="stderr")
+            session.send("show", inputs=[_description(component)])
+            session.send("close-session")
+            stderr = session.expect_exit()
+
+        self.assertNotIn("\x1b", stderr)
+        self.assertNotIn("\t", stderr)
+        self.assertEqual(
+            [r"Esc: \u001B[31mred\tend", "Next line"],
+            stderr.strip("\r\n").splitlines(),
+        )
+
+    def test_static_replay_rejects_an_invalid_view_without_partial_output(self):
+        invalid = _invalid_static_view()
+        if self.validators:
+            self.assertFalse(self.validators[SESSION].is_valid(
+                {"version": 1, "id": 2, "op": "show", "inputs": [invalid]}
+            ))
+
+        with RunningSession(self) as session:
+            session.send("open", output="stderr")
+            session.send(
+                "show", inputs=[invalid], success=False, validate_request=False
+            )
+            recovered = _description(_line("Still available"))
+            session.send("show", inputs=[recovered])
+            session.send("close-session")
+            self.assertEqual("Still available", session.expect_exit().strip("\r\n"))
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

@@ -7,6 +7,8 @@ namespace R3Cli;
 
 internal sealed class PresentationRenderer(TextWriter writer, bool color)
 {
+    private static readonly Style SecondaryStyle = new(Color.Grey);
+
     private readonly IAnsiConsole? _console = color ? AnsiConsole.Create(new()
     {
         Out = new AnsiConsoleOutput(writer),
@@ -20,7 +22,9 @@ internal sealed class PresentationRenderer(TextWriter writer, bool color)
         if (components.Length == 0)
             return;
 
-        var lines = components.SelectMany(ComponentLines).ToArray();
+        var lines = components.Select(Description.AsRecord).SelectMany(ComponentLines).ToArray();
+        if (lines.Length == 0)
+            return;
         if (_console is not null)
         {
             _console.Write(new ComposedOutput(lines));
@@ -34,17 +38,131 @@ internal sealed class PresentationRenderer(TextWriter writer, bool color)
         writer.Flush();
     }
 
-    private static IEnumerable<Segment[]> ComponentLines(ComponentDescription component)
+    private static IEnumerable<Segment[]> ComponentLines(PortableValue.Record component)
     {
-        var fields = component.Fields.Fields;
-        return component.Kind switch
+        var fields = component.Fields;
+        string kind = StringField(component, "kind");
+        return kind switch
         {
-            "text" or "subtext" => InlineLines(Description.AsRecord(component)),
-            "warning" or "success" => MessageLines(component.Kind, (PortableValue.Record)fields["body"]),
+            "text" or "subtext" => InlineLines(component),
+            "warning" or "success" => MessageLines(kind, (PortableValue.Record)fields["body"]),
             "table" => TableLines(fields),
-            _ => throw new ArgumentException($"Unsupported component kind '{component.Kind}'.")
+            "view" => Records(component, "children").SelectMany(ComponentLines),
+            "line" => LineRows(component),
+            "tab-leader" => StaticLineLayout.Wrap(
+                LeaderGlyphs(component, 0, StaticLineLayout.ReferenceWidth).ToList(), "left"),
+            "blank-line" => [[]],
+            "field" => FieldRows(component),
+            "separator" => SeparatorRows(component),
+            _ => throw new ArgumentException($"Unsupported component kind '{kind}'.")
         };
     }
+
+    private static IEnumerable<Segment[]> LineRows(PortableValue.Record block)
+    {
+        var logical = new List<StaticLineLayout.Glyph>();
+        var fragments = new List<Segment>();
+        string alignment = OptionalString(block, "alignment") ?? "left";
+        int prefix = 0;
+        bool hadBreak = false;
+        foreach (var item in Records(block, "items"))
+        {
+            switch (StringField(item, "kind"))
+            {
+                case "text":
+                case "subtext":
+                    string[] chunks = DisplayText(item).Split('\n');
+                    for (int index = 0; index < chunks.Length; index++)
+                    {
+                        if (index > 0)
+                        {
+                            FlushFragments();
+                            foreach (var row in StaticLineLayout.Wrap(logical, alignment))
+                                yield return row;
+                            logical.Clear();
+                            prefix = 0;
+                            hadBreak = true;
+                        }
+
+                        if (chunks[index].Length > 0)
+                            fragments.Add(new Segment(chunks[index], InlineStyle(item)));
+                    }
+                    break;
+                case "tab-leader":
+                    FlushFragments();
+                    var leader = LeaderGlyphs(item, prefix, StaticLineLayout.ReferenceWidth).ToArray();
+                    logical.AddRange(leader);
+                    prefix += leader.Sum(glyph => glyph.Cells);
+                    break;
+                default:
+                    throw new ArgumentException($"Unsupported inline component kind '{StringField(item, "kind")}'.");
+            }
+        }
+
+        FlushFragments();
+        if (logical.Count > 0 || hadBreak)
+            foreach (var row in StaticLineLayout.Wrap(logical, alignment))
+                yield return row;
+
+        void FlushFragments()
+        {
+            var glyphs = StaticLineLayout.Text(fragments).ToArray();
+            logical.AddRange(glyphs);
+            prefix += glyphs.Sum(glyph => glyph.Cells);
+            fragments.Clear();
+        }
+    }
+
+    private static IEnumerable<Segment[]> FieldRows(PortableValue.Record block)
+    {
+        string label = StringField(block, "label");
+        string text = StringField(block, "text");
+        var logical = StaticLineLayout.Text(label, SecondaryStyle).ToList();
+        int prefix = logical.Sum(glyph => glyph.Cells);
+        if (block.Fields.TryGetValue("separator", out var separator))
+        {
+            var valueGlyphs = StaticLineLayout.Text(text, Style.Plain).ToArray();
+            int firstSpan = valueGlyphs.TakeWhile(glyph => !glyph.CanBreak).Sum(glyph => glyph.Cells);
+            int limit = Math.Max(0, StaticLineLayout.ReferenceWidth - firstSpan);
+            logical.AddRange(LeaderGlyphs((PortableValue.Record)separator, prefix, limit));
+        }
+        else
+        {
+            logical.AddRange(StaticLineLayout.Text(": ", SecondaryStyle));
+        }
+
+        int valueStart = logical.Sum(glyph => glyph.Cells);
+        logical.AddRange(StaticLineLayout.Text(text, Style.Plain));
+        int continuation = valueStart <= StaticLineLayout.ReferenceWidth / 2 ? valueStart : 0;
+        return StaticLineLayout.Wrap(logical, "left", continuation);
+    }
+
+    private static IEnumerable<StaticLineLayout.Glyph> LeaderGlyphs(
+        PortableValue.Record leader, int prefix, int limit)
+    {
+        long target = ((PortableValue.Integer)leader.Fields["width"]).Value;
+        int remaining = (int)Math.Min(target, limit) - prefix;
+        if (remaining <= 0)
+            return [new StaticLineLayout.Glyph(" ", SecondaryStyle, 1, false)];
+
+        return StaticLineLayout.Fill(OptionalString(leader, "symbol") ?? " ",
+            remaining, SecondaryStyle, padRemainder: true);
+    }
+
+    private static IEnumerable<Segment[]> SeparatorRows(PortableValue.Record separator)
+    {
+        string pattern = OptionalString(separator, "symbol") ?? "─";
+        var glyphs = StaticLineLayout.Fill(pattern, StaticLineLayout.ReferenceWidth, SecondaryStyle, padRemainder: false);
+        string rule = string.Concat(glyphs.Select(glyph => glyph.Text)).TrimEnd(' ');
+        if (rule.Length > 0)
+            yield return [new Segment(rule, SecondaryStyle)];
+    }
+
+    private static IEnumerable<PortableValue.Record> Records(PortableValue.Record record, string field) =>
+        ((PortableValue.Sequence)record.Fields[field]).Items.Cast<PortableValue.Record>();
+
+    private static string? OptionalString(PortableValue.Record record, string field) =>
+        record.Fields.TryGetValue(field, out var value) ? ((PortableValue.Text)value).Value : null;
 
     private static IEnumerable<Segment[]> InlineLines(PortableValue.Record inline)
     {
@@ -122,7 +240,10 @@ internal sealed class PresentationRenderer(TextWriter writer, bool color)
         ((PortableValue.Text)record.Fields[key]).Value;
 
     private static Segment InlineSegment(PortableValue.Record record, string text) =>
-        StringField(record, "kind") == "subtext" ? new Segment(text, new Style(Color.Grey)) : Plain(text);
+        new(text, InlineStyle(record));
+
+    private static Style InlineStyle(PortableValue.Record record) =>
+        StringField(record, "kind") == "subtext" ? SecondaryStyle : Style.Plain;
 
     private static Segment Plain(string text) => new(text, Style.Plain);
     private static int Width(string text) => Plain(text).CellCount();

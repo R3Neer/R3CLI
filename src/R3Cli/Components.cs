@@ -18,8 +18,7 @@ public abstract class TextBase : IMessageBody
     protected TextBase(object? value)
     {
         OriginalValue = value;
-        Value = value is null ? "null" : value.ToString()
-            ?? throw new ArgumentException("The value must produce text.", nameof(value));
+        Value = ContentCapture.Text(value);
         TextValidation.RequireUnicode(Value);
     }
 
