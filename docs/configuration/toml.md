@@ -46,6 +46,18 @@ mixed = "left"
 "literal-block.background" = "#313244"
 ```
 
+## Loading configuration
+
+An application chooses the path and passes the loaded preferences when opening an output scope.
+
+```csharp
+var configuration = OutputConfiguration.Load("report.toml");
+using var output = Output.Use(StandardChannel.Stderr, configuration);
+new Warning("The project has local changes.").Show();
+```
+
+The versioned bridge can receive the same explicit path as `--session --config <path>`. The protocol still uses stdout for messages and stderr for human output. With no path, it uses the built-in defaults.
+
 ## Reference
 
 | Key | Accepted values | Default | Meaning |
@@ -105,7 +117,7 @@ The application or adapter chooses the configuration path. R3CLI does not implic
 - Arbitrary keys under `[tokens]` are allowed, including unused custom names.
 - RGB colours use `#RRGGBB`; foregrounds also accept `"terminal-default"`.
 - `literal-block.background` requires explicit RGB.
-- Report the configuration file, key and cause when validation fails.
+- OutputConfiguration.Load reports validation failures through OutputConfigurationException. Its Path and Reason identify the file and cause. Key identifies a setting when the failure can be associated with one.
 - Help and configuration-error explanations remain available through a basic default presentation when configuration is invalid.
 
 ```toml

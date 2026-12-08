@@ -5,9 +5,25 @@ using Spectre.Console.Rendering;
 
 namespace R3Cli;
 
-internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConsole? console, int width)
+internal sealed partial class PresentationRenderer(
+    TextWriter writer,
+    IAnsiConsole? console,
+    int width,
+    OutputConfiguration configuration,
+    bool applyOuterSpacing)
 {
-    private static readonly Style SecondaryStyle = TokenStyle("subtext.foreground");
+    private Style SecondaryStyle => TokenStyle("subtext.foreground");
+    private bool UseAscii => configuration.Characters switch
+    {
+        "ascii" => true,
+        "unicode" => false,
+        _ => console?.Profile.Capabilities.Unicode == false
+    };
+
+    internal PresentationRenderer(TextWriter writer, IAnsiConsole? console, int width)
+        : this(writer, console, width, OutputConfiguration.Default, applyOuterSpacing: false)
+    {
+    }
 
     internal PresentationRenderer(TextWriter writer, IAnsiConsole? console)
         : this(writer, console, StaticLineLayout.ReferenceWidth)
@@ -25,7 +41,9 @@ internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConso
     {
     }
 
-    internal void Write(ComponentDescription[] components)
+    internal void Write(ComponentDescription[] components) => Write(components, isUpdate: false);
+
+    internal void Write(ComponentDescription[] components, bool isUpdate)
     {
         if (components.Length == 0 || width <= 0)
             return;
@@ -33,24 +51,43 @@ internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConso
         var lines = ComposeRows(components.Select(Description.AsRecord), width).ToArray();
         if (lines.Length == 0)
             return;
-        if (console is not null)
-        {
-            console.Write(new ComposedOutput(lines));
-        }
+
+        bool styled = console is not null && configuration.Colour != "never";
+        if (styled && configuration.Background == "theme" && configuration.ThemeBackground is { } theme)
+            lines = PaintRegion(lines, ParseRgb(theme));
+        if (applyOuterSpacing && !isUpdate && configuration.MultilineSpacing && lines.Length > 1)
+            lines = [[], .. lines, []];
+
+        if (styled)
+            console!.Write(new ComposedOutput(lines, writer.NewLine));
         else
-        {
             foreach (var line in lines)
                 writer.WriteLine(string.Concat(line.Select(part => part.Text)));
-        }
 
         writer.Flush();
     }
 
-    private static IEnumerable<Segment[]> LineRows(PortableValue.Record block, int width)
+    private static Segment[][] PaintRegion(Segment[][] rows, Color background)
+    {
+        int width = rows.Max(row => row.Sum(part => part.CellCount()));
+        return [.. rows.Select(row =>
+        {
+            var filled = row.Select(part => part.Style.Background == Color.Default
+                ? new Segment(part.Text, new Style(part.Style.Foreground, background, part.Style.Decoration))
+                : part).ToList();
+            int gap = width - row.Sum(part => part.CellCount());
+            if (gap > 0)
+                filled.Add(new Segment(new string(' ', gap), new Style(background: background)));
+            return filled.ToArray();
+        })];
+    }
+
+
+    private IEnumerable<Segment[]> LineRows(PortableValue.Record block, int width)
     {
         var logical = new List<StaticLineLayout.Glyph>();
         var fragments = new List<Segment>();
-        string alignment = OptionalString(block, "alignment") ?? "left";
+        string alignment = OptionalString(block, "alignment") ?? configuration.TextAlignment;
         int prefix = 0;
         bool hadBreak = false;
         foreach (var item in Records(block, "items"))
@@ -104,7 +141,7 @@ internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConso
         }
     }
 
-    private static IEnumerable<Segment[]> FieldRows(PortableValue.Record block, int width)
+    private IEnumerable<Segment[]> FieldRows(PortableValue.Record block, int width)
     {
         string label = StringField(block, "label");
         string text = StringField(block, "text");
@@ -128,7 +165,7 @@ internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConso
         return StaticLineLayout.Wrap(logical, "left", continuation, availableWidth: width);
     }
 
-    private static IEnumerable<StaticLineLayout.Glyph> LeaderGlyphs(
+    private IEnumerable<StaticLineLayout.Glyph> LeaderGlyphs(
         PortableValue.Record leader, int prefix, int limit)
     {
         long target = ((PortableValue.Integer)leader.Fields["width"]).Value;
@@ -136,13 +173,13 @@ internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConso
         if (remaining <= 0)
             return [new StaticLineLayout.Glyph(" ", SecondaryStyle, 1, false)];
 
-        return StaticLineLayout.Fill(OptionalString(leader, "symbol") ?? " ",
+        return StaticLineLayout.Fill(CharacterPattern(OptionalString(leader, "symbol") ?? " ", " "),
             remaining, SecondaryStyle, padRemainder: true);
     }
 
-    private static IEnumerable<Segment[]> RuleRows(string pattern, int width)
+    private IEnumerable<Segment[]> RuleRows(string pattern, int width, string asciiFallback = "-")
     {
-        var glyphs = StaticLineLayout.Fill(pattern, width, SecondaryStyle, padRemainder: false);
+        var glyphs = StaticLineLayout.Fill(CharacterPattern(pattern, asciiFallback), width, SecondaryStyle, padRemainder: false);
         string rule = string.Concat(glyphs.Select(glyph => glyph.Text)).TrimEnd(' ');
         if (rule.Length > 0)
             yield return [new Segment(rule, SecondaryStyle)];
@@ -154,31 +191,33 @@ internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConso
     private static string? OptionalString(PortableValue.Record record, string field) =>
         record.Fields.TryGetValue(field, out var value) ? ((PortableValue.Text)value).Value : null;
 
-    private static IEnumerable<Segment[]> InlineLines(PortableValue.Record inline, int width)
+    private IEnumerable<Segment[]> InlineLines(PortableValue.Record inline, int width)
     {
         Style style = InlineStyle(inline);
         string text = DisplayText(inline);
         if (text.Length == 0)
             yield break;
 
-        string alignment = OptionalString(inline, "alignment") ?? "left";
+        string alignment = OptionalString(inline, "alignment")
+            ?? (StringField(inline, "kind") == "command" ? "left" : configuration.TextAlignment);
         foreach (var line in text.Split('\n'))
             foreach (var row in StaticLineLayout.Wrap(StaticLineLayout.Text(line, style, width).ToList(), alignment, availableWidth: width))
                 yield return row;
     }
 
-    private static IEnumerable<Segment[]> MessageLines(string kind, PortableValue.Record body, int width)
+    private IEnumerable<Segment[]> MessageLines(string kind, PortableValue.Record body, int width)
     {
-        var (indicator, token) = kind switch
+        var (unicode, ascii, token) = kind switch
         {
-            "info" => ("•", "accent.foreground"),
-            "activity" => ("→", "accent.foreground"),
-            "success" => ("✓", "success.symbol.foreground"),
-            "warning" => ("!", "warning.symbol.foreground"),
-            "failure" => ("×", "failure.symbol.foreground"),
+            "info" => ("•", "*", "accent.foreground"),
+            "activity" => ("→", ">", "accent.foreground"),
+            "success" => ("✓", "+", "success.symbol.foreground"),
+            "warning" => ("!", "!", "warning.symbol.foreground"),
+            "failure" => ("×", "x", "failure.symbol.foreground"),
             _ => throw new ArgumentException($"Unsupported message kind '{kind}'.")
         };
 
+        string indicator = UseAscii ? ascii : unicode;
         Style indicatorStyle = TokenStyle(token);
         Style bodyStyle = InlineStyle(body, indicatorStyle);
         int indent = Width(indicator) + 1;
@@ -229,7 +268,7 @@ internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConso
     private static string StringField(PortableValue.Record record, string key) =>
         ((PortableValue.Text)record.Fields[key]).Value;
 
-    private static Style InlineStyle(PortableValue.Record record, Style? inherited = null) =>
+    private Style InlineStyle(PortableValue.Record record, Style? inherited = null) =>
         StringField(record, "kind") switch
         {
             "text" => TokenStyle("text.foreground"),
@@ -239,36 +278,39 @@ internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConso
             _ => throw new ArgumentException("Expected a text component.")
         };
 
-    private static Style ExplicitStyle(PortableValue.Record choice, Style? inherited) =>
+    private Style ExplicitStyle(PortableValue.Record choice, Style? inherited) =>
         StringField(choice, "mode") switch
         {
             "inherit" => inherited ?? TokenStyle("text.foreground"),
-            "literal" => ParseRgb(StringField(choice, "value")),
+            "literal" => new Style(ParseRgb(StringField(choice, "value"))),
             "token" => TokenStyle(StringField(choice, "name")),
             _ => throw new ArgumentException("Unsupported colour choice.")
         };
 
-    private static Style ParseRgb(string rgb)
+    private static Color ParseRgb(string rgb)
     {
         if (rgb.Length != 7 || rgb[0] != '#'
             || !uint.TryParse(rgb.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out uint channels))
             throw new ArgumentException("A literal colour must use #RRGGBB.");
 
-        return new Style(new Color((byte)(channels >> 16), (byte)(channels >> 8), (byte)channels));
+        return new Color((byte)(channels >> 16), (byte)(channels >> 8), (byte)channels);
     }
 
-    private static Style TokenStyle(string name) => name switch
+    private Color TokenColor(string name) => configuration.GetToken(name) switch
     {
-        "text.foreground" or "subtext.foreground" or "title.foreground" or "accent.foreground"
-            or "success.symbol.foreground" or "warning.symbol.foreground" or "failure.symbol.foreground"
-            or "literal-block.background" => Style.Plain,
-        _ => throw new ArgumentException($"Unknown colour token '{name}'.")
+        null or "terminal-default" => Color.Default,
+        { } rgb => ParseRgb(rgb)
     };
+
+    private Style TokenStyle(string name) => new(TokenColor(name));
+
+    private string CharacterPattern(string pattern, string asciiFallback) =>
+        UseAscii && pattern.Any(character => !char.IsAscii(character)) ? asciiFallback : pattern;
 
     private static Segment Plain(string text) => new(text, Style.Plain);
     private static int Width(string text) => Plain(text).CellCount();
 
-    private sealed class ComposedOutput(Segment[][] lines) : IRenderable
+    private sealed class ComposedOutput(Segment[][] lines, string newline) : IRenderable
     {
         public Measurement Measure(RenderOptions options, int maxWidth)
         {
@@ -282,7 +324,7 @@ internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConso
             {
                 foreach (var segment in line)
                     yield return segment;
-                yield return Segment.LineBreak;
+                yield return new Segment(newline, Style.Plain);
             }
         }
     }

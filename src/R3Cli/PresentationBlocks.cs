@@ -5,9 +5,9 @@ namespace R3Cli;
 
 internal sealed partial class PresentationRenderer
 {
-    private static readonly Style TitleStyle = TokenStyle("title.foreground");
+    private Style TitleStyle => TokenStyle("title.foreground");
 
-    private static IEnumerable<Segment[]> ComposeRows(IEnumerable<PortableValue.Record> components, int layoutWidth)
+    private IEnumerable<Segment[]> ComposeRows(IEnumerable<PortableValue.Record> components, int layoutWidth)
     {
         bool hadContent = false;
         bool pendingGap = false;
@@ -31,7 +31,7 @@ internal sealed partial class PresentationRenderer
         }
     }
 
-    private static IEnumerable<BlockItem> BlockItems(
+    private IEnumerable<BlockItem> BlockItems(
         PortableValue.Record component, int depth, int indentation, int layoutWidth)
     {
         string kind = StringField(component, "kind");
@@ -82,7 +82,7 @@ internal sealed partial class PresentationRenderer
             yield return default;
     }
 
-    private static IEnumerable<BlockItem> SectionItems(
+    private IEnumerable<BlockItem> SectionItems(
         PortableValue.Record section, int depth, int indentation, int layoutWidth)
     {
         if (depth > 0)
@@ -101,7 +101,7 @@ internal sealed partial class PresentationRenderer
             0 or 1 => "─",
             _ => "-"
         };
-        foreach (var row in RuleRows(pattern, width))
+        foreach (var row in RuleRows(pattern, width, pattern == "═" ? "=" : "-"))
             yield return AtIndent(row, indentation);
 
         int childIndent = Math.Min(indentation + 2, Math.Max(0, layoutWidth - 8));
@@ -120,7 +120,7 @@ internal sealed partial class PresentationRenderer
             _ => false
         };
 
-    private static IEnumerable<Segment[]> TitleRows(string title, int width, string? counter = null)
+    private IEnumerable<Segment[]> TitleRows(string title, int width, string? counter = null)
     {
         if (title.Length == 0 && counter is null)
             return [];
@@ -133,10 +133,10 @@ internal sealed partial class PresentationRenderer
         return StaticLineLayout.Wrap(StaticLineLayout.Text(content, width).ToList(), "left", availableWidth: width);
     }
 
-    private static IEnumerable<Segment[]> BannerRows(PortableValue.Record banner, int width)
+    private IEnumerable<Segment[]> BannerRows(PortableValue.Record banner, int width)
     {
         string pattern = OptionalString(banner, "symbol") ?? "=";
-        var rule = RuleRows(pattern, width).ToArray();
+        var rule = RuleRows(pattern, width, asciiFallback: "=").ToArray();
         foreach (var row in rule)
             yield return row;
         foreach (var row in TitleRows(StringField(banner, "title"), width))
@@ -145,9 +145,11 @@ internal sealed partial class PresentationRenderer
             yield return row;
     }
 
-    private static IEnumerable<Segment[]> LiteralRows(PortableValue.Record block, int width)
+    private IEnumerable<Segment[]> LiteralRows(PortableValue.Record block, int width)
     {
-        Style style = TokenStyle("text.foreground");
+        Color background = TokenColor("literal-block.background");
+        var style = new Style(TokenColor("text.foreground"), background);
+        var paddingStyle = new Style(background: background);
         int padding = Math.Min(1, (width - 1) / 2);
         int innerWidth = width - 2 * padding;
         string content = EscapeDisplay(StringField(block, "content"), keepTabs: true);
@@ -160,7 +162,8 @@ internal sealed partial class PresentationRenderer
         foreach (var row in rows)
         {
             int remainder = widest - row.Sum(part => part.CellCount());
-            yield return [Plain(new string(' ', padding)), .. row, Plain(new string(' ', padding + remainder))];
+            yield return [new Segment(new string(' ', padding), paddingStyle), .. row,
+                new Segment(new string(' ', padding + remainder), paddingStyle)];
         }
     }
 
@@ -188,7 +191,7 @@ internal sealed partial class PresentationRenderer
         return result;
     }
 
-    private static IEnumerable<Segment[]> DiagnosticRows(PortableValue.Record diagnostic, int width)
+    private IEnumerable<Segment[]> DiagnosticRows(PortableValue.Record diagnostic, int width)
     {
         string level = StringField(diagnostic, "level");
         var summary = Description.AsRecord(new Text(StringField(diagnostic, "message")).ToDescription());
@@ -214,7 +217,7 @@ internal sealed partial class PresentationRenderer
         }
     }
 
-    private static IEnumerable<Segment[]> DiagnosticDetailRows(string line, int width, Segment? suffix = null)
+    private IEnumerable<Segment[]> DiagnosticDetailRows(string line, int width, Segment? suffix = null)
     {
         int indentation = Math.Min(2, width - 1);
         var prefix = new Segment(line, SecondaryStyle);

@@ -21,6 +21,8 @@ public static class Output
 {
     public static OutputScope Use(StandardChannel channel);
     public static OutputScope Use(TextWriter writer);
+    public static OutputScope Use(StandardChannel channel, OutputConfiguration configuration);
+    public static OutputScope Use(TextWriter writer, OutputConfiguration configuration);
 
     public static string ToJson(this ComponentDescription description);
     public static string ToJson(this IComponent component);
@@ -77,7 +79,7 @@ The internal session is a responsibility, not an additional public class declare
 
 ### Default context and ownership
 
-Use rejects a null writer or an undefined standard channel and establishes a session without emitting content or starting animations. The channel overload binds the actual process stream. The writer overload borrows the exact writer and uses stable output. See [[docs/integration/output-destinations|Output destinations]]. There is no implicit stdout fallback: Show without an active scope fails with InvalidOperationException before writing. An adapter or command host supplies the outer scope, normally routing human feedback to stderr when stdout carries structured values.
+Use rejects a null writer or an undefined standard channel and establishes a session without emitting content or starting animations. The channel overload binds the actual process stream. The writer overload borrows the exact writer and uses stable output. An application can load its chosen TOML path with OutputConfiguration.Load and pass the result when opening a scope. See [[docs/integration/output-destinations|Output destinations]]. There is no implicit stdout fallback: Show without an active scope fails with InvalidOperationException before writing. An adapter or command host supplies the outer scope, normally routing human feedback to stderr when stdout carries structured values.
 
 Nested scopes restore the previous default on disposal. Context flows across await through the asynchronous execution context, rather than using a thread-local or process-global mutable default. Dispose scopes in reverse nesting order; disposing out of order is invalid. Repeated disposal of an already disposed scope is a no-op. Child work using the scope must finish before its owner disposes it; inheriting context does not extend the session lifetime.
 

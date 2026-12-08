@@ -1,4 +1,5 @@
 using System.Text;
+using Spectre.Console;
 
 namespace R3Cli;
 
@@ -8,8 +9,24 @@ public static class Output
 {
     private static readonly AsyncLocal<OutputScope?> Current = new();
 
-    public static OutputScope Use(StandardChannel channel) => Push(OutputSession.For(channel));
-    public static OutputScope Use(TextWriter writer) => Push(new(writer ?? throw new ArgumentNullException(nameof(writer))));
+    public static OutputScope Use(StandardChannel channel) => Use(channel, OutputConfiguration.Default);
+    public static OutputScope Use(TextWriter writer) => Use(writer, OutputConfiguration.Default);
+
+    public static OutputScope Use(StandardChannel channel, OutputConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return Push(OutputSession.For(channel, configuration, applyOuterSpacing: true));
+    }
+
+    public static OutputScope Use(TextWriter writer, OutputConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(configuration);
+        return Push(new(writer, configuration, applyOuterSpacing: true));
+    }
+
+    internal static OutputScope UseAdapter(StandardChannel channel, OutputConfiguration configuration) =>
+        Push(OutputSession.For(channel, configuration, applyOuterSpacing: false));
 
     public static ViewHandle Show(params IEnumerable<ComponentInput> content) =>
         Show(ContentCapture.Blocks(content));
@@ -76,13 +93,19 @@ public sealed class ViewHandle
 
 internal enum ViewState { Active, Closed, Removed }
 
-internal sealed class OutputSession(TextWriter writer, bool color = false, bool ownsWriter = false) : IDisposable
+internal sealed class OutputSession(
+    TextWriter writer,
+    OutputConfiguration configuration,
+    bool applyOuterSpacing,
+    bool terminal = false,
+    bool ownsWriter = false) : IDisposable
 {
     private readonly object _gate = new();
-    private readonly PresentationRenderer _renderer = new(writer, color);
+    private readonly PresentationRenderer _renderer = new(writer, MakeConsole(writer, configuration.Colour, terminal),
+        StaticLineLayout.ReferenceWidth, configuration, applyOuterSpacing);
     private bool _disposed;
 
-    internal static OutputSession For(StandardChannel channel)
+    internal static OutputSession For(StandardChannel channel, OutputConfiguration configuration, bool applyOuterSpacing)
     {
         var (stream, redirected) = channel switch
         {
@@ -93,9 +116,25 @@ internal sealed class OutputSession(TextWriter writer, bool color = false, bool 
 
         var encoding = new UTF8Encoding(false);
         var writer = new StreamWriter(stream, encoding, leaveOpen: true) { NewLine = "\n" };
-        bool color = !redirected && Environment.GetEnvironmentVariable("NO_COLOR") is null
+        return new OutputSession(writer, configuration, applyOuterSpacing, terminal: !redirected, ownsWriter: true);
+    }
+
+    private static IAnsiConsole? MakeConsole(TextWriter writer, string preference, bool terminal)
+    {
+        bool forced = preference == "always";
+        bool automatic = preference == "auto" && terminal
+            && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"))
             && Environment.GetEnvironmentVariable("TERM") != "dumb";
-        return new OutputSession(writer, color, ownsWriter: true);
+        if (!forced && !automatic)
+            return null;
+
+        return AnsiConsole.Create(new AnsiConsoleSettings
+        {
+            Out = new AnsiConsoleOutput(writer),
+            Ansi = forced ? AnsiSupport.Yes : AnsiSupport.Detect,
+            ColorSystem = forced ? ColorSystemSupport.TrueColor : ColorSystemSupport.Detect,
+            Interactive = InteractionSupport.No
+        });
     }
 
     internal ViewHandle Show(IEnumerable<IComponent> content)
@@ -116,7 +155,7 @@ internal sealed class OutputSession(TextWriter writer, bool color = false, bool 
             if (view.State != ViewState.Active)
                 throw new InvalidOperationException(view.State == ViewState.Closed
                     ? "The view is closed." : "The view was removed.");
-            _renderer.Write(Capture(content));
+            _renderer.Write(Capture(content), isUpdate: true);
             return view;
         }
     }

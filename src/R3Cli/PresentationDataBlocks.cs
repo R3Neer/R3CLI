@@ -7,7 +7,7 @@ internal sealed partial class PresentationRenderer
 {
     private const int TableGap = 2;
 
-    private static IEnumerable<Segment[]> TableLines(PortableValue.Record table, int width)
+    private IEnumerable<Segment[]> TableLines(PortableValue.Record table, int width)
     {
         var columns = Records(table, "columns").ToArray();
         if (columns.Length == 0)
@@ -28,7 +28,7 @@ internal sealed partial class PresentationRenderer
             yield break;
         }
 
-        string[] headerAlignment = Enumerable.Repeat("center", columns.Length).ToArray();
+        string[] headerAlignment = Enumerable.Repeat(configuration.HeaderAlignment, columns.Length).ToArray();
         foreach (var row in ComposeTableRow(headers, widths, headerAlignment))
             yield return row;
 
@@ -69,17 +69,17 @@ internal sealed partial class PresentationRenderer
         return widths;
     }
 
-    private static string TableAlignment(PortableValue.Record column)
+    private string TableAlignment(PortableValue.Record column)
     {
         string alignment = StringField(column, "alignment");
         if (alignment == "auto")
-            return TableColumnAlignment.For(column) == TableColumnCategory.Number ? "right" : "left";
+            return configuration.AlignmentFor(TableColumnAlignment.For(column));
         return alignment;
     }
 
-    private static IEnumerable<Segment[]> ComposeTableRow(DisplayCell[] cells, int[] widths, string[] alignments)
+    private IEnumerable<Segment[]> ComposeTableRow(DisplayCell[] cells, int[] widths, string[] alignments)
     {
-        var wrapped = cells.Select((cell, index) => cell.LogicalLines(widths[index]).SelectMany(line =>
+        var wrapped = cells.Select((cell, index) => cell.LogicalLines(widths[index], LeaderGlyphs).SelectMany(line =>
             StaticLineLayout.Wrap(line, "left", availableWidth: widths[index])).ToArray()).ToArray();
 
         for (int index = 0; index < wrapped.Max(lines => lines.Length); index++)
@@ -112,7 +112,7 @@ internal sealed partial class PresentationRenderer
         }
     }
 
-    private static IEnumerable<Segment[]> VerticalTableRows(DisplayCell[] headers, DisplayCell[][] records, int width)
+    private IEnumerable<Segment[]> VerticalTableRows(DisplayCell[] headers, DisplayCell[][] records, int width)
     {
         for (int index = 0; index < records.Length; index++)
         {
@@ -129,7 +129,7 @@ internal sealed partial class PresentationRenderer
                 var cell = record[column];
                 int cellWidth = cell.Leader is null ? width : Math.Max(1, width - prefixWidth);
                 bool first = true;
-                foreach (var glyphs in cell.LogicalLines(cellWidth))
+                foreach (var glyphs in cell.LogicalLines(cellWidth, LeaderGlyphs))
                 {
                     if (first)
                         glyphs.InsertRange(0, StaticLineLayout.Text(label, SecondaryStyle, width));
@@ -143,7 +143,7 @@ internal sealed partial class PresentationRenderer
         }
     }
 
-    private static DisplayCell ReadTableCell(PortableValue.Record cell) => StringField(cell, "kind") switch
+    private DisplayCell ReadTableCell(PortableValue.Record cell) => StringField(cell, "kind") switch
     {
         "tab-leader" => new([], SecondaryStyle, cell),
         "text" or "subtext" or "colored-text" or "command" => new(DisplayText(cell).Split('\n'), InlineStyle(cell)),
@@ -155,11 +155,11 @@ internal sealed partial class PresentationRenderer
         internal int NaturalWidth => Leader is null ? Lines.Max(Width)
             : (int)Math.Max(1, ((PortableValue.Integer)Leader.Fields["width"]).Value);
 
-        internal IEnumerable<List<StaticLineLayout.Glyph>> LogicalLines(int width)
+        internal IEnumerable<List<StaticLineLayout.Glyph>> LogicalLines(int width, Func<PortableValue.Record, int, int, IEnumerable<StaticLineLayout.Glyph>> leaderGlyphs)
         {
             if (Leader is not null)
             {
-                yield return LeaderGlyphs(Leader, 0, width).ToList();
+                yield return leaderGlyphs(Leader, 0, width).ToList();
                 yield break;
             }
 
@@ -169,7 +169,7 @@ internal sealed partial class PresentationRenderer
     }
 
 
-    private static IEnumerable<Segment[]> TreeLines(PortableValue.Record tree, int width)
+    private IEnumerable<Segment[]> TreeLines(PortableValue.Record tree, int width)
     {
         var nodes = FlattenTree((PortableValue.Record)tree.Fields["root"], 0, true, []).ToArray();
         int branch = TreeFits(nodes, 4, width) ? 4 : TreeFits(nodes, 2, width) ? 2 : 0;
@@ -184,10 +184,11 @@ internal sealed partial class PresentationRenderer
                 continue;
             }
 
-            string vertical = "│" + new string(' ', branch - 1);
+            string vertical = (UseAscii ? "|" : "│") + new string(' ', branch - 1);
             string blank = new(' ', branch);
             string ancestor = string.Concat(node.Ancestors.Select(follows => follows ? vertical : blank));
-            string junction = (node.Last ? "└" : "├") + new string('─', branch - 2) + " ";
+            string junction = (UseAscii ? (node.Last ? "\x60" : "+") : node.Last ? "└" : "├")
+                + new string(UseAscii ? '-' : '─', branch - 2) + " ";
             bool first = true;
             foreach (var row in rows)
             {

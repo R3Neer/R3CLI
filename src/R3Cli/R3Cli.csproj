@@ -7,5 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Spectre.Console" Version="0.57.2" />
+    <PackageReference Include="Tomlyn" Version="0.19.0" />
+    <EmbeddedResource Include="../../docs/configuration/built-in-themes.json" LogicalName="R3Cli.BuiltInThemes.json" />
   </ItemGroup>
 </Project>

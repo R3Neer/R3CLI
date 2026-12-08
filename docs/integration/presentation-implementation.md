@@ -29,7 +29,8 @@ A milestone closes after its acceptance check passes and the baseline suite stay
 | 2. Text and messages | Styled text, tokens, named messages, alignment, wrapping and Unicode cell measurement | Fixed-width fixtures at several widths plus plain and colour-capable output |
 | 3. Static blocks | Title, Section, Banner, LiteralBlock and Diagnostic | Nested section spacing and component JSON validated by schema |
 | 4. Data views | Table layout completion, Tree construction, compact display and narrow fallbacks | Wide and narrow snapshots from the same source, with structured values preserved |
-| 5. Output configuration | Theme and TOML loading, destination capability policy and captured writers | Independent channel tests, theme precedence and escaped output on redirected files |
+| 5a. Output preferences | TOML, built-in themes, token resolution and explicit preferences | Configured session cases with a temporary TOML file, ANSI capture, ASCII and alignment |
+| 5b. Terminal capabilities | Destination evidence, actual width and safe background selection | Independent channel tests, dimension fallbacks and theme selection with known or unavailable background |
 | 6. Mounted views | View identity, nested handles and safe editable-region ownership | PTY update, close/remove and loss-of-cursor-ownership scenarios, plus redirected snapshots |
 | 7. Dynamic presentation | Manual and timed loading displays, State and Bind | Deterministic clock tests, stable output policy and cancellation on close |
 | 8. Presentation help | Command and diagnostic help presentation using supplied definitions | Render and schema tests for supplied help, with section filtering and no generated command metadata |
