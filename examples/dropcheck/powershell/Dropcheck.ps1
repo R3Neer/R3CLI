@@ -1,0 +1,203 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+. (Join-Path $PSScriptRoot 'Delivery.ps1')
+. (Join-Path $PSScriptRoot 'Presentation.ps1')
+
+function Read-DropcheckArguments {
+    param([string[]] $Tokens)
+
+    if ($Tokens.Count -eq 0 -or ($Tokens.Count -eq 1 -and $Tokens[0] -cin '-h', '--help')) {
+        $Tokens = @('help')
+    }
+    $operation = $Tokens[0]
+    $tail = @($Tokens | Select-Object -Skip 1)
+
+    switch -CaseSensitive ($operation) {
+        help {
+            $topic = ''
+            if ($tail.Count -gt 0 -and $tail[0] -cin 'inspect', 'verify') {
+                $topic = $tail[0]
+                $tail = @($tail | Select-Object -Skip 1)
+            }
+            foreach ($section in $tail) {
+                if ($section -cnotin $script:HelpSections) { throw "Unknown help section: $section" }
+            }
+            return @{ Operation = 'help'; Topic = $topic; Sections = $tail }
+        }
+        explain {
+            if ($tail.Count -ne 1) { throw 'Expected one diagnostic code.' }
+            return @{ Operation = 'explain'; Code = $tail[0] }
+        }
+        { $_ -cin 'inspect', 'verify' } {
+            if ($tail.Count -eq 0 -or $tail[0].StartsWith('-')) { throw 'Expected a manifest path.' }
+            $settings = @{ Operation = $operation; Manifest = $tail[0]; Format = 'human'; Compact = $false; PaceMs = 0 }
+            $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            for ($index = 1; $index -lt $tail.Count; $index++) {
+                $option = $tail[$index]
+                if (-not $seen.Add($option)) { throw "Duplicate option: $option" }
+                switch -CaseSensitive ($option) {
+                    '--format' {
+                        if (++$index -ge $tail.Count -or $tail[$index] -cnotin 'human', 'data', 'presentation') {
+                            throw 'Expected --format human, data or presentation.'
+                        }
+                        $settings.Format = $tail[$index]
+                    }
+                    '--compact' {
+                        if ($operation -cne 'verify') { throw '--compact is only available for verify.' }
+                        $settings.Compact = $true
+                    }
+                    '--pace-ms' {
+                        [int] $pace = 0
+                        if ($operation -cne 'verify' -or ++$index -ge $tail.Count -or
+                            $tail[$index] -notmatch '\A[0-9]+\z' -or -not [int]::TryParse($tail[$index], [ref] $pace) -or
+                            $pace -gt 1000) {
+                            throw 'Expected --pace-ms followed by an integer from 0 to 1000 for verify.'
+                        }
+                        $settings.PaceMs = $pace
+                    }
+                    default { throw "Unknown option: $option" }
+                }
+            }
+            return $settings
+        }
+        default { throw "Unknown command: $operation" }
+    }
+}
+
+function Write-DropcheckError {
+    param([string] $Code, [string] $Details, [string] $Bridge, $Session = $null)
+
+    $owned = $null -eq $Session
+    if ($owned) { $Session = Start-R3CliSession -BridgePath $Bridge }
+    try {
+        $null = Show-R3Cli -Session $Session -InputObject @(
+            (New-R3CliFailure (New-R3CliColoredText 'Dropcheck could not complete the command.'))
+            (New-DropcheckDiagnostic $Code $Details)
+        )
+    } finally {
+        if ($owned) { Stop-R3CliSession -Session $Session }
+    }
+}
+
+function Invoke-Dropcheck {
+    param([string[]] $Tokens, [string] $Bridge)
+
+    try {
+        $settings = Read-DropcheckArguments $Tokens
+    } catch {
+        Write-DropcheckError Dropcheck.InvalidArguments $_.Exception.Message $Bridge
+        return 2
+    }
+
+    $session = $null
+    try {
+        if ($settings.Operation -ceq 'help') {
+            $session = Start-R3CliSession -BridgePath $Bridge
+            $null = Show-R3Cli (New-DropcheckHelp $settings.Topic $settings.Sections) -Session $session
+            return 0
+        }
+        if ($settings.Operation -ceq 'explain') {
+            if ($settings.Code -cnotin $script:DiagnosticHelp.Keys) {
+                Write-DropcheckError Dropcheck.UnknownDiagnostic $settings.Code $Bridge
+                return 2
+            }
+            $session = Start-R3CliSession -BridgePath $Bridge
+            $null = Show-R3Cli (New-DropcheckExplanation $settings.Code) -Session $session
+            return 0
+        }
+
+        $live = $settings.Format -ceq 'human' -and $settings.Operation -ceq 'verify'
+        if ($live) {
+            $session = Start-R3CliSession -BridgePath $Bridge
+            $stages = Show-R3Cli (New-DropcheckStages running pending pending) -Session $session
+            $scan = Show-R3Cli (New-R3CliActivityDisplay 'Reading manifest' -Spinner (New-R3CliSpinner)) -Session $session
+        }
+        try {
+            $manifest = Read-DropcheckManifest $settings.Manifest
+        } catch {
+            if ($live) {
+                Remove-R3Cli $scan
+                $null = Update-R3Cli $stages (New-DropcheckStages failed pending pending)
+                Close-R3Cli $stages
+            }
+            Write-DropcheckError Dropcheck.InvalidManifest $_.Exception.Message $Bridge $session
+            return 2
+        }
+        if ($live) {
+            Remove-R3Cli $scan
+            $null = Update-R3Cli $stages (New-DropcheckStages succeeded running pending)
+            $null = Show-R3Cli (New-R3CliActivity 'Verifying the declared files.') -Session $session
+            $clock = [Diagnostics.Stopwatch]::new()
+            [long] $bytes = 0
+            $progress = Show-R3Cli (New-DropcheckProgress 0 $manifest.Files.Count $manifest.Files[0].Path $settings.Compact 0 $clock.Elapsed) -Session $session
+        }
+
+        $files = for ($index = 0; $index -lt $manifest.Files.Count; $index++) {
+            $file = $manifest.Files[$index]
+            if ($settings.Operation -ceq 'inspect') {
+                New-DropcheckFileResult $file declared
+                continue
+            }
+            if ($live -and $index -gt 0) {
+                $null = Update-R3Cli $progress (New-DropcheckProgress $index $manifest.Files.Count $file.Path $settings.Compact $bytes $clock.Elapsed)
+            }
+            if ($live -and $settings.PaceMs -gt 0) { Start-Sleep -Milliseconds $settings.PaceMs }
+
+            if ($live) { $clock.Start() }
+            $result = Test-DropcheckFile $manifest.Root $file
+            if ($live) { $clock.Stop() }
+            if ($live -and ($result.Kind -ceq 'verified' -or $result.Code -ceq 'File.HashMismatch')) {
+                $bytes += $result.Size
+            }
+            $result
+        }
+
+        $issues = @($files | Where-Object { $null -ne $_.Code }).Count -gt 0
+        if ($live) {
+            $checkState = if ($issues) { 'failed' } else { 'succeeded' }
+            $null = Update-R3Cli $progress (New-DropcheckProgress $manifest.Files.Count $manifest.Files.Count 'Complete' $settings.Compact $bytes $clock.Elapsed)
+            Remove-R3Cli $progress
+            $null = Update-R3Cli $stages (New-DropcheckStages succeeded $checkState running)
+        }
+
+        if ($settings.Format -ceq 'data') {
+            $json = ConvertTo-DropcheckResult $manifest @($files) $settings.Operation $Bridge
+            [Console]::Out.WriteLine($json)
+        } else {
+            $report = New-DropcheckReport $manifest @($files) $settings.Operation
+            if ($settings.Format -ceq 'presentation') {
+                $json = ConvertTo-R3CliJson $report -BridgePath $Bridge
+                [Console]::Out.WriteLine($json)
+            } else {
+                if ($live) {
+                    $verified = @($files | Where-Object Kind -CEQ verified).Count
+                    $metrics = New-DropcheckMetrics $verified $manifest.Files.Count $bytes $clock.Elapsed
+                    $null = Update-R3Cli $stages (New-R3CliView -Children @(
+                        (New-DropcheckStages succeeded $checkState succeeded)
+                        $metrics
+                    ))
+                    Close-R3Cli $stages
+                } else {
+                    $session = Start-R3CliSession -BridgePath $Bridge
+                }
+                $null = Show-R3Cli $report -Session $session
+            }
+        }
+        if ($issues) { return 1 }
+        return 0
+    } finally {
+        if ($null -ne $session) { Stop-R3CliSession -Session $session }
+    }
+}
+
+try {
+    if (-not $env:R3CLI_BUNDLE) { throw 'Set R3CLI_BUNDLE to an installed R3CLI presentation bundle.' }
+    $bundle = (Resolve-Path -LiteralPath $env:R3CLI_BUNDLE).ProviderPath
+    $bridge = Join-Path $bundle 'bin/R3Cli.Bridge.dll'
+    Import-Module (Join-Path $bundle 'powershell/R3CLI.Presentation/R3CLI.Presentation.psd1') -DisableNameChecking
+    exit (Invoke-Dropcheck @($args) $bridge)
+} catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 2
+}
