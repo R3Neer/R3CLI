@@ -63,9 +63,7 @@ public sealed class Column
     private Column(string header, Func<object?, InlineInput>? presentation, Alignment alignment)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(header);
-        TextValidation.RequireUnicode(header);
-        if (header.Any(TextValidation.IsUnsafeControl))
-            throw new ArgumentException("A header must fit on one logical line.", nameof(header));
+        ContentCapture.RequireSingleLine(header, nameof(header));
         if (alignment is not (Alignment.Auto or Alignment.Left or Alignment.Right or Alignment.Center))
             throw new ArgumentOutOfRangeException(nameof(alignment));
         Header = header;
@@ -84,7 +82,14 @@ public sealed class Column
     private static Func<object?, InlineInput> Typed<TValue>(Func<TValue, InlineInput> presentation)
     {
         ArgumentNullException.ThrowIfNull(presentation);
-        return value => presentation((TValue)value!);
+        return value =>
+        {
+            if (value is TValue typed)
+                return presentation(typed);
+            if (value is null && default(TValue) is null)
+                return presentation(default!);
+            throw new ArgumentException($"The selected value is not compatible with {typeof(TValue)}.");
+        };
     }
 
     public string Header { get; }
@@ -124,34 +129,53 @@ public sealed class Table : IComponent
         ArgumentNullException.ThrowIfNull(rows);
         ImmutableArray<Column> capturedColumns = [.. columns];
         ImmutableArray<Row> capturedRows = [.. rows];
-        if (capturedColumns.IsEmpty || capturedRows.IsEmpty || capturedColumns.Contains(null!) || capturedRows.Contains(null!))
-            throw new ArgumentException("A table needs at least one column and one row.");
+        if (capturedRows.IsEmpty || capturedRows.Contains(null!))
+            throw new ArgumentException("A table needs at least one row and cannot contain null rows.", nameof(rows));
+        if (capturedColumns.Contains(null!))
+            throw new ArgumentException("A table cannot contain null columns.", nameof(columns));
 
-        var columnDescriptions = capturedColumns.Select(column =>
-            (PortableValue)new PortableValue.Record(new Dictionary<string, PortableValue>
+        // Validate every structural selection before invoking any presentation callback.
+        var selected = new object?[capturedRows.Length][];
+        for (int row = 0; row < selected.Length; row++)
+        {
+            selected[row] = new object?[capturedColumns.Length];
+            for (int column = 0; column < capturedColumns.Length; column++)
             {
-                ["header"] = new PortableValue.Text(column.Header),
-                ["alignment"] = new PortableValue.Text(column.Alignment.ToString().ToLowerInvariant())
-            }.ToImmutableDictionary(StringComparer.Ordinal)));
+                var definition = capturedColumns[column];
+                selected[row][column] = AtCell(row, column, definition.Header, () => definition.Select(capturedRows[row]));
+            }
+        }
 
-        var capturedCells = capturedRows.Select(row =>
-            (PortableValue)new PortableValue.Sequence([.. capturedColumns.Select(column =>
+        var columnDescriptions = ImmutableArray.CreateBuilder<PortableValue>(capturedColumns.Length);
+        for (int column = 0; column < capturedColumns.Length; column++)
+        {
+            var definition = capturedColumns[column];
+            var description = new PortableValue.Record(new Dictionary<string, PortableValue>
             {
-                var value = column.Select(row);
-                var inline = column.Presentation is { } presentation
-                    ? presentation(value).Value switch { IInlineContent item => item, string text => new Text(text), _ => throw new ArgumentException("Expected inline content.") }
-                    : value switch
-                    {
-                        IInlineContent content => content,
-                        ISemanticValue semantic => semantic.Presentation,
-                        _ => new Text(value)
-                    };
-                return (PortableValue)Description.AsRecord(inline.ToDescription());
-            })]));
+                ["header"] = new PortableValue.Text(definition.Header),
+                ["alignment"] = new PortableValue.Text(definition.Alignment.ToString().ToLowerInvariant())
+            }.ToImmutableDictionary(StringComparer.Ordinal));
+            if (definition.Alignment == Alignment.Auto)
+                TableColumnAlignment.Register(description, TableColumnAlignment.Classify(selected.Select(row => row[column])));
+            columnDescriptions.Add(description);
+        }
+
+        var cellDescriptions = ImmutableArray.CreateBuilder<PortableValue>(selected.Length);
+        for (int row = 0; row < selected.Length; row++)
+        {
+            var cells = ImmutableArray.CreateBuilder<PortableValue>(capturedColumns.Length);
+            for (int column = 0; column < capturedColumns.Length; column++)
+            {
+                var definition = capturedColumns[column];
+                cells.Add(AtCell(row, column, definition.Header, () =>
+                    Description.AsRecord(Present(definition, selected[row][column]).ToDescription())));
+            }
+            cellDescriptions.Add(new PortableValue.Sequence(cells.MoveToImmutable()));
+        }
 
         _capture = new(capturedRows, capturedColumns, Description.Create("table",
-            ("columns", new PortableValue.Sequence([.. columnDescriptions])),
-            ("rows", new PortableValue.Sequence([.. capturedCells]))));
+            ("columns", new PortableValue.Sequence(columnDescriptions.MoveToImmutable())),
+            ("rows", new PortableValue.Sequence(cellDescriptions.MoveToImmutable()))));
     }
 
     public static Table From<TData>(IEnumerable<Column<TData>> columns,
@@ -160,15 +184,57 @@ public sealed class Table : IComponent
 
     public static Table From<TData>(IEnumerable<Column<TData>> columns, IEnumerable<TData> rows)
     {
+        ArgumentNullException.ThrowIfNull(columns);
+        ArgumentNullException.ThrowIfNull(rows);
         var selectors = columns.ToArray();
-        return new Table(
-            selectors.Select((column, index) => new Column(column.Header, index, column.Presentation, column.Alignment)),
-            rows.Select(row => new Row(selectors.Select(column => column.Value(row)), row)));
+        if (selectors.Contains(null!))
+            throw new ArgumentException("A table cannot contain null columns.", nameof(columns));
+
+        var displayColumns = selectors.Select((column, index) =>
+            new Column(column.Header, index, column.Presentation, column.Alignment)).ToArray();
+        var values = rows.Select((row, rowIndex) => new Row(selectors.Select((column, columnIndex) =>
+            AtCell(rowIndex, columnIndex, column.Header, () => column.Value(row))), row));
+        return new Table(displayColumns, values);
     }
 
     public IReadOnlyList<Row> Rows => _capture.Rows;
     public IReadOnlyList<Column> Columns => _capture.Columns;
     public ComponentDescription ToDescription() => _capture.Description;
+
+    private static IInlineContent Present(Column column, object? value)
+    {
+        if (column.Presentation is not { } presentation)
+        {
+            return value switch
+            {
+                IInlineContent content => content,
+                ISemanticValue semantic => semantic.Presentation
+                    ?? throw new ArgumentException("A semantic value must provide an inline presentation."),
+                null => new Subtext(null),
+                _ => new Text(value)
+            };
+        }
+
+        return presentation(value).Value switch
+        {
+            IInlineContent content => content,
+            string text => new Text(text),
+            _ => throw new ArgumentException("Expected inline content or a string.")
+        };
+    }
+
+    private static TResult AtCell<TResult>(int row, int column, string header, Func<TResult> capture)
+    {
+        try
+        {
+            return capture();
+        }
+        catch (Exception exception)
+        {
+            throw new ArgumentException(
+                $"Cannot capture row {row + 1}, column {column + 1} ('{header}'): {exception.Message}", exception);
+        }
+    }
 }
 
 internal readonly record struct CapturedTable(

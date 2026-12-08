@@ -32,7 +32,7 @@ internal sealed class ProtocolSession(TextReader input, TextWriter output)
         long? id = null;
         try
         {
-            using var document = JsonDocument.Parse(line);
+            using var document = JsonDocument.Parse(line, new JsonDocumentOptions { MaxDepth = 256 });
             var request = document.RootElement;
             if (request.ValueKind == JsonValueKind.Object
                 && request.TryGetProperty("id", out var requestId) && requestId.ValueKind == JsonValueKind.Number

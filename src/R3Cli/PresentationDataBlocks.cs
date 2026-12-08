@@ -1,0 +1,232 @@
+using Spectre.Console;
+using Spectre.Console.Rendering;
+
+namespace R3Cli;
+
+internal sealed partial class PresentationRenderer
+{
+    private const int TableGap = 2;
+
+    private static IEnumerable<Segment[]> TableLines(PortableValue.Record table, int width)
+    {
+        var columns = Records(table, "columns").ToArray();
+        if (columns.Length == 0)
+            yield break;
+
+        var rows = ((PortableValue.Sequence)table.Fields["rows"]).Items.Cast<PortableValue.Sequence>()
+            .Select(row => row.Items.Cast<PortableValue.Record>().Select(ReadTableCell).ToArray()).ToArray();
+        var headers = columns.Select(column =>
+            new DisplayCell([EscapeDisplay(StringField(column, "header"))], SecondaryStyle)).ToArray();
+        var natural = headers.Select((header, index) => Math.Max(header.NaturalWidth,
+            rows.Max(row => row[index].NaturalWidth))).ToArray();
+
+        int[]? widths = TableWidths(natural, width);
+        if (widths is null)
+        {
+            foreach (var row in VerticalTableRows(headers, rows, width))
+                yield return row;
+            yield break;
+        }
+
+        string[] headerAlignment = Enumerable.Repeat("center", columns.Length).ToArray();
+        foreach (var row in ComposeTableRow(headers, widths, headerAlignment))
+            yield return row;
+
+        int ruleWidth = widths.Sum() + TableGap * (columns.Length - 1);
+        foreach (var rule in RuleRows("─", ruleWidth))
+            yield return rule;
+
+        string[] alignment = columns.Select(TableAlignment).ToArray();
+        foreach (var record in rows)
+            foreach (var row in ComposeTableRow(record, widths, alignment))
+                yield return row;
+    }
+
+    private static int[]? TableWidths(int[] natural, int width)
+    {
+        int[] widths = [.. natural.Select(value => Math.Min(value, 8))];
+        long required = widths.Sum(value => (long)value) + (long)TableGap * (natural.Length - 1);
+        if (required > width)
+            return null;
+
+        int remaining = width - (int)required;
+        while (remaining > 0)
+        {
+            int before = remaining;
+            for (int index = 0; index < widths.Length && remaining > 0; index++)
+            {
+                if (widths[index] < natural[index])
+                {
+                    widths[index]++;
+                    remaining--;
+                }
+            }
+
+            if (remaining == before)
+                break;
+        }
+
+        return widths;
+    }
+
+    private static string TableAlignment(PortableValue.Record column)
+    {
+        string alignment = StringField(column, "alignment");
+        if (alignment == "auto")
+            return TableColumnAlignment.For(column) == TableColumnCategory.Number ? "right" : "left";
+        return alignment;
+    }
+
+    private static IEnumerable<Segment[]> ComposeTableRow(DisplayCell[] cells, int[] widths, string[] alignments)
+    {
+        var wrapped = cells.Select((cell, index) => cell.LogicalLines(widths[index]).SelectMany(line =>
+            StaticLineLayout.Wrap(line, "left", availableWidth: widths[index])).ToArray()).ToArray();
+
+        for (int index = 0; index < wrapped.Max(lines => lines.Length); index++)
+        {
+            var row = new List<Segment>();
+            for (int column = 0; column < wrapped.Length; column++)
+            {
+                if (column > 0)
+                    row.Add(Plain(new string(' ', TableGap)));
+
+                var lines = wrapped[column];
+                Segment[] segments = index < lines.Length ? lines[index] : [];
+                int slack = widths[column] - segments.Sum(segment => segment.CellCount());
+                int left = alignments[column] switch
+                {
+                    "center" => slack / 2,
+                    "right" => slack,
+                    _ => 0
+                };
+
+                if (left > 0)
+                    row.Add(Plain(new string(' ', left)));
+                row.AddRange(segments);
+                int right = slack - left;
+                if (right > 0)
+                    row.Add(Plain(new string(' ', right)));
+            }
+
+            yield return [.. row];
+        }
+    }
+
+    private static IEnumerable<Segment[]> VerticalTableRows(DisplayCell[] headers, DisplayCell[][] records, int width)
+    {
+        for (int index = 0; index < records.Length; index++)
+        {
+            if (index > 0)
+                yield return [];
+
+            var record = records[index];
+            for (int column = 0; column < headers.Length; column++)
+            {
+                string label = headers[column].Lines[0] + ": ";
+                int prefixWidth = Width(label);
+                int indentation = prefixWidth <= width / 2 ? prefixWidth : 0;
+
+                var cell = record[column];
+                int cellWidth = cell.Leader is null ? width : Math.Max(1, width - prefixWidth);
+                bool first = true;
+                foreach (var glyphs in cell.LogicalLines(cellWidth))
+                {
+                    if (first)
+                        glyphs.InsertRange(0, StaticLineLayout.Text(label, SecondaryStyle, width));
+
+                    foreach (var row in StaticLineLayout.Wrap(glyphs, "left",
+                        indentation, first ? 0 : indentation, width))
+                        yield return row;
+                    first = false;
+                }
+            }
+        }
+    }
+
+    private static DisplayCell ReadTableCell(PortableValue.Record cell) => StringField(cell, "kind") switch
+    {
+        "tab-leader" => new([], SecondaryStyle, cell),
+        "text" or "subtext" or "colored-text" or "command" => new(DisplayText(cell).Split('\n'), InlineStyle(cell)),
+        _ => throw new ArgumentException("Expected static inline table cell content.")
+    };
+
+    private readonly record struct DisplayCell(string[] Lines, Style Style, PortableValue.Record? Leader = null)
+    {
+        internal int NaturalWidth => Leader is null ? Lines.Max(Width)
+            : (int)Math.Max(1, ((PortableValue.Integer)Leader.Fields["width"]).Value);
+
+        internal IEnumerable<List<StaticLineLayout.Glyph>> LogicalLines(int width)
+        {
+            if (Leader is not null)
+            {
+                yield return LeaderGlyphs(Leader, 0, width).ToList();
+                yield break;
+            }
+
+            foreach (var line in Lines)
+                yield return StaticLineLayout.Text(line, Style, width).ToList();
+        }
+    }
+
+
+    private static IEnumerable<Segment[]> TreeLines(PortableValue.Record tree, int width)
+    {
+        var nodes = FlattenTree((PortableValue.Record)tree.Fields["root"], 0, true, []).ToArray();
+        int branch = TreeFits(nodes, 4, width) ? 4 : TreeFits(nodes, 2, width) ? 2 : 0;
+        foreach (var node in nodes)
+        {
+            int nodeWidth = width - branch * node.Depth;
+            var rows = LineRows(node.Line, nodeWidth).DefaultIfEmpty([]);
+            if (node.Depth == 0 || branch == 0)
+            {
+                foreach (var row in rows)
+                    yield return row;
+                continue;
+            }
+
+            string vertical = "│" + new string(' ', branch - 1);
+            string blank = new(' ', branch);
+            string ancestor = string.Concat(node.Ancestors.Select(follows => follows ? vertical : blank));
+            string junction = (node.Last ? "└" : "├") + new string('─', branch - 2) + " ";
+            bool first = true;
+            foreach (var row in rows)
+            {
+                string prefix = ancestor + (first ? junction : node.Last ? blank : vertical);
+                yield return [new Segment(prefix, SecondaryStyle), .. row];
+                first = false;
+            }
+        }
+    }
+
+    private static bool TreeFits(TreeVisualNode[] nodes, int branch, int width) =>
+        nodes.All(node => node.Depth == 0
+            || (long)node.Depth * branch + FirstDrawableWidth(node.Line) <= width);
+
+    private static int FirstDrawableWidth(PortableValue.Record line)
+    {
+        foreach (var item in Records(line, "items"))
+        {
+            if (StringField(item, "kind") == "tab-leader")
+                continue;
+
+            foreach (var glyph in StaticLineLayout.Text(DisplayText(item), Style.Plain, int.MaxValue))
+                if (glyph.Cells > 0 && !string.IsNullOrWhiteSpace(glyph.Text))
+                    return glyph.Cells;
+        }
+
+        return 1;
+    }
+
+    private static IEnumerable<TreeVisualNode> FlattenTree(
+        PortableValue.Record node, int depth, bool last, bool[] ancestors)
+    {
+        yield return new TreeVisualNode((PortableValue.Record)node.Fields["line"], depth, last, ancestors);
+        var children = Records(node, "children").ToArray();
+        bool[] childAncestors = depth == 0 ? [] : [.. ancestors, !last];
+        for (int index = 0; index < children.Length; index++)
+            foreach (var child in FlattenTree(children[index], depth + 1, index == children.Length - 1, childAncestors))
+                yield return child;
+    }
+
+    private readonly record struct TreeVisualNode(PortableValue.Record Line, int Depth, bool Last, bool[] Ancestors);
+}

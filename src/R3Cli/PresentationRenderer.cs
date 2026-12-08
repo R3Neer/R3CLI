@@ -1,14 +1,18 @@
 using System.Globalization;
 using System.Text;
-using System.Collections.Immutable;
 using Spectre.Console;
 using Spectre.Console.Rendering;
 
 namespace R3Cli;
 
-internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConsole? console)
+internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConsole? console, int width)
 {
     private static readonly Style SecondaryStyle = TokenStyle("subtext.foreground");
+
+    internal PresentationRenderer(TextWriter writer, IAnsiConsole? console)
+        : this(writer, console, StaticLineLayout.ReferenceWidth)
+    {
+    }
 
     internal PresentationRenderer(TextWriter writer, bool color)
         : this(writer, color ? AnsiConsole.Create(new()
@@ -23,10 +27,10 @@ internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConso
 
     internal void Write(ComponentDescription[] components)
     {
-        if (components.Length == 0)
+        if (components.Length == 0 || width <= 0)
             return;
 
-        var lines = ComposeRows(components.Select(Description.AsRecord)).ToArray();
+        var lines = ComposeRows(components.Select(Description.AsRecord), width).ToArray();
         if (lines.Length == 0)
             return;
         if (console is not null)
@@ -204,43 +208,6 @@ internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConso
     }
 
 
-    private static IEnumerable<Segment[]> TableLines(ImmutableDictionary<string, PortableValue> fields)
-    {
-        var columns = ((PortableValue.Sequence)fields["columns"]).Items.Cast<PortableValue.Record>().ToArray();
-        var rows = ((PortableValue.Sequence)fields["rows"]).Items.Cast<PortableValue.Sequence>()
-            .Select(row => row.Items.Cast<PortableValue.Record>().ToArray()).ToArray();
-        var headers = columns.Select(column => StringField(column, "header")).ToArray();
-        var widths = headers.Select((header, index) => Math.Max(Width(header),
-            rows.Max(row => DisplayText(row[index]).Split('\n').Max(Width)))).ToArray();
-
-        var heading = new List<Segment>();
-        for (int index = 0; index < headers.Length; index++)
-        {
-            if (index > 0) heading.Add(Plain("  "));
-            heading.Add(new(Pad(headers[index], widths[index], "center"), SecondaryStyle));
-        }
-
-        yield return [.. heading];
-        yield return [new Segment(new string('─', widths.Sum() + 2 * (widths.Length - 1)), SecondaryStyle)];
-
-        foreach (var row in rows)
-        {
-            var cells = row.Select(cell => DisplayText(cell).Split('\n')).ToArray();
-            for (int line = 0; line < cells.Max(cell => cell.Length); line++)
-            {
-                var layout = new List<Segment>();
-                for (int index = 0; index < row.Length; index++)
-                {
-                    if (index > 0) layout.Add(Plain("  "));
-                    string text = line < cells[index].Length ? cells[index][line] : "";
-                    layout.Add(InlineSegment(row[index], Pad(text, widths[index], StringField(columns[index], "alignment"))));
-                }
-                yield return [.. layout];
-            }
-        }
-
-    }
-
     private static string DisplayText(PortableValue.Record inline) => EscapeDisplay(StringField(inline, "text"));
 
     private static string EscapeDisplay(string value, bool keepTabs = false)
@@ -261,9 +228,6 @@ internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConso
 
     private static string StringField(PortableValue.Record record, string key) =>
         ((PortableValue.Text)record.Fields[key]).Value;
-
-    private static Segment InlineSegment(PortableValue.Record record, string text) =>
-        new(text, InlineStyle(record));
 
     private static Style InlineStyle(PortableValue.Record record, Style? inherited = null) =>
         StringField(record, "kind") switch
@@ -303,13 +267,6 @@ internal sealed partial class PresentationRenderer(TextWriter writer, IAnsiConso
 
     private static Segment Plain(string text) => new(text, Style.Plain);
     private static int Width(string text) => Plain(text).CellCount();
-
-    private static string Pad(string value, int width, string alignment)
-    {
-        int padding = width - Width(value);
-        int start = alignment switch { "center" => padding / 2, "right" => padding, _ => 0 };
-        return new string(' ', start) + value + new string(' ', padding - start);
-    }
 
     private sealed class ComposedOutput(Segment[][] lines) : IRenderable
     {

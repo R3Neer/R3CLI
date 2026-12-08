@@ -7,11 +7,11 @@ internal sealed partial class PresentationRenderer
 {
     private static readonly Style TitleStyle = TokenStyle("title.foreground");
 
-    private static IEnumerable<Segment[]> ComposeRows(IEnumerable<PortableValue.Record> components)
+    private static IEnumerable<Segment[]> ComposeRows(IEnumerable<PortableValue.Record> components, int layoutWidth)
     {
         bool hadContent = false;
         bool pendingGap = false;
-        foreach (var item in components.SelectMany(component => BlockItems(component, 0, 0)))
+        foreach (var item in components.SelectMany(component => BlockItems(component, 0, 0, layoutWidth)))
         {
             if (item.Row is null)
             {
@@ -32,25 +32,25 @@ internal sealed partial class PresentationRenderer
     }
 
     private static IEnumerable<BlockItem> BlockItems(
-        PortableValue.Record component, int depth, int indentation)
+        PortableValue.Record component, int depth, int indentation, int layoutWidth)
     {
         string kind = StringField(component, "kind");
         if (kind == "view")
         {
             foreach (var child in Records(component, "children"))
-                foreach (var item in BlockItems(child, depth, indentation))
+                foreach (var item in BlockItems(child, depth, indentation, layoutWidth))
                     yield return item;
             yield break;
         }
 
         if (kind == "section")
         {
-            foreach (var item in SectionItems(component, depth, indentation))
+            foreach (var item in SectionItems(component, depth, indentation, layoutWidth))
                 yield return item;
             yield break;
         }
 
-        int width = StaticLineLayout.ReferenceWidth - indentation;
+        int width = layoutWidth - indentation;
         var rows = kind switch
         {
             "text" or "subtext" or "colored-text" or "command" => InlineLines(component, width),
@@ -60,7 +60,8 @@ internal sealed partial class PresentationRenderer
             "banner" => BannerRows(component, width),
             "literal-block" => LiteralRows(component, width),
             "diagnostic" => DiagnosticRows(component, width),
-            "table" => TableLines(component.Fields),
+            "table" => TableLines(component, width),
+            "tree" => TreeLines(component, width),
             "line" => LineRows(component, width),
             "tab-leader" => StaticLineLayout.Wrap(
                 LeaderGlyphs(component, 0, width).ToList(), "left", availableWidth: width),
@@ -70,20 +71,24 @@ internal sealed partial class PresentationRenderer
             _ => throw new ArgumentException($"Unsupported component kind '{kind}'.")
         };
 
+        bool hadRows = false;
         foreach (var row in rows)
+        {
+            hadRows = true;
             yield return AtIndent(row, indentation);
+        }
 
-        if (kind is "banner" or "literal-block" or "diagnostic" or "table")
+        if (hadRows && kind is ("banner" or "literal-block" or "diagnostic" or "table" or "tree"))
             yield return default;
     }
 
     private static IEnumerable<BlockItem> SectionItems(
-        PortableValue.Record section, int depth, int indentation)
+        PortableValue.Record section, int depth, int indentation, int layoutWidth)
     {
         if (depth > 0)
             yield return default;
 
-        int width = StaticLineLayout.ReferenceWidth - indentation;
+        int width = layoutWidth - indentation;
         string? count = section.Fields.TryGetValue("count", out var value) && value is PortableValue.Integer number
             ? FormattableString.Invariant($"{number.Value}. ") : null;
         foreach (var row in TitleRows(StringField(section, "title"), width, count))
@@ -99,9 +104,9 @@ internal sealed partial class PresentationRenderer
         foreach (var row in RuleRows(pattern, width))
             yield return AtIndent(row, indentation);
 
-        int childIndent = Math.Min(indentation + 2, StaticLineLayout.ReferenceWidth - 8);
+        int childIndent = Math.Min(indentation + 2, Math.Max(0, layoutWidth - 8));
         foreach (var child in children)
-            foreach (var item in BlockItems(child, depth + 1, childIndent))
+            foreach (var item in BlockItems(child, depth + 1, childIndent, layoutWidth))
                 yield return item;
 
         yield return default;

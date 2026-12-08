@@ -112,6 +112,10 @@ internal static class PresentationInput
             case "diagnostic":
                 ReadDiagnostic(component, fields);
                 break;
+            case "tree":
+                CheckFields(component, ["kind", "root"]);
+                fields.Add("root", ReadTreeNode(component.GetProperty("root")));
+                break;
             case "table":
                 CheckFields(component, ["kind", "columns", "rows"]);
                 ReadTable(component, fields);
@@ -127,11 +131,13 @@ internal static class PresentationInput
         Placement.Body => kind is "text" or "subtext" or "colored-text",
         Placement.Inline => kind is "text" or "subtext" or "colored-text" or "command" or "tab-leader",
         Placement.Leader => kind == "tab-leader",
-        Placement.Cell => kind is "text" or "subtext" or "colored-text" or "command",
+        Placement.NodeLine => kind == "line",
+        Placement.Recovery => kind is "text" or "subtext" or "colored-text" or "command",
+        Placement.Cell => kind is "text" or "subtext" or "colored-text" or "command" or "tab-leader",
         Placement.Block => kind is "text" or "subtext" or "warning" or "success"
             or "info" or "activity" or "failure" or "colored-text" or "command"
             or "title" or "section" or "banner" or "literal-block" or "diagnostic"
-            or "table" or "view" or "line" or "blank-line" or "field" or "separator" or "tab-leader",
+            or "table" or "tree" or "view" or "line" or "blank-line" or "field" or "separator" or "tab-leader",
         _ => false
     };
 
@@ -163,7 +169,7 @@ internal static class PresentationInput
             string text = GetString(recovery, "text");
             if (string.IsNullOrWhiteSpace(text) || text.Any(character => character is '\r' or '\n' or '\u0085' or '\u2028' or '\u2029'))
                 throw new ArgumentException("A diagnostic recovery must contain text on one line.");
-            fields.Add("recovery", ReadComponent(recovery, Placement.Cell));
+            fields.Add("recovery", ReadComponent(recovery, Placement.Recovery));
         }
     }
 
@@ -195,6 +201,18 @@ internal static class PresentationInput
         return new(fields);
     }
 
+    private static PortableValue.Record ReadTreeNode(JsonElement node)
+    {
+        CheckFields(node, ["line", "children"]);
+        var line = ReadComponent(node.GetProperty("line"), Placement.NodeLine);
+        var children = new PortableValue.Sequence([
+            .. node.GetProperty("children").EnumerateArray().Select(child => (PortableValue)ReadTreeNode(child))
+        ]);
+        return new(ImmutableDictionary<string, PortableValue>.Empty
+            .Add("line", line)
+            .Add("children", children));
+    }
+
     private static void ReadTable(JsonElement component, ImmutableDictionary<string, PortableValue>.Builder fields)
     {
         ImmutableArray<PortableValue> columns = [.. component.GetProperty("columns").EnumerateArray().Select(column =>
@@ -215,8 +233,8 @@ internal static class PresentationInput
             return new PortableValue.Sequence(cells);
         })];
 
-        if (columns.IsEmpty || rows.IsEmpty)
-            throw new ArgumentException("A table needs at least one column and one row.");
+        if (rows.IsEmpty)
+            throw new ArgumentException("A table needs at least one row.");
 
         fields.Add("columns", new PortableValue.Sequence(columns));
         fields.Add("rows", new PortableValue.Sequence(rows));
@@ -272,5 +290,5 @@ internal static class PresentationInput
         return value;
     }
 
-    private enum Placement { Block, Inline, Body, Leader, Cell }
+    private enum Placement { Block, Inline, Body, Leader, Cell, NodeLine, Recovery }
 }
