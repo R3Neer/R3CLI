@@ -10,6 +10,7 @@ The C# API is available directly to .NET consumers. The other language APIs send
 
 - [[docs/integration/adapters/python/README|Python]]
 - [[docs/integration/adapters/powershell/README|PowerShell]]
+- [[docs/integration/adapters/nushell/README|Nushell]]
 
 - [[docs/integration/adapter-boundaries|Adapter boundaries]]
 - [[docs/integration/adapter-session|Session protocol]]
