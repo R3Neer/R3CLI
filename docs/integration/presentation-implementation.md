@@ -41,7 +41,8 @@ A milestone closes after its acceptance check passes and the baseline suite stay
 | 9a. Semantic values | All documented typed values and their default presentation | Boundary values, exact representations and tagged or schema-directed decoding |
 | 9b. Portable results | Structured-result codec, declared schemas and consistent table and tree source projections | Round-trip fixtures checked against schemas and preservation of original values |
 | 10. Python and PowerShell | Language facades and one-shot results plus live session clients | Public API smoke tests in both runtimes, including redirected structured data |
-| 11. Nushell | Value facade and plugin-owned session with automatic lifecycle | Real-shell pipeline and process teardown tests across consecutive commands |
+| 11a. Nushell session | Plugin-owned bridge connection, implicit first use and process teardown | Real-shell calls sharing a root handle through a short plugin collection timeout |
+| 11b. Nushell values | Component factories and native structured-result values | Real-shell pipelines filter and project table/tree data with exact semantic values |
 | 12. Integration | Build/package validation, conformance matrix and a representative application example | Clean installation from build artifacts and end-to-end checks for all four language entry points |
 
 The milestones implement the accepted presentation surface and its consumers. The Command System, adapter-side derivation and public release are separate work. Finish the baseline on the pinned SDK and verify the host packaging mode when integrating the adapters.

@@ -1,0 +1,27 @@
+Set-StrictMode -Version Latest
+
+$script:Sessions = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+$script:CurrentSessionId = $null
+
+. (Join-Path $PSScriptRoot 'Transport.ps1')
+. (Join-Path $PSScriptRoot 'Components.ps1')
+. (Join-Path $PSScriptRoot 'Results.ps1')
+
+$ExecutionContext.SessionState.Module.OnRemove = {
+    foreach ($state in @($script:Sessions.Values)) {
+        Close-R3CliTransport $state
+    }
+}
+
+Export-ModuleMember -Function @(
+    'Start-R3CliSession', 'Stop-R3CliSession', 'Show-R3Cli', 'Update-R3Cli', 'Close-R3Cli', 'Remove-R3Cli',
+    'ConvertTo-R3CliJson', 'ConvertFrom-R3CliResult', 'New-R3CliComponent',
+    'New-R3CliText', 'New-R3CliSubtext', 'New-R3CliColoredText', 'New-R3CliLine', 'New-R3CliView',
+    'New-R3CliTitle', 'New-R3CliCommand', 'New-R3CliBlankLine', 'New-R3CliField',
+    'New-R3CliSeparator', 'New-R3CliTabLeader', 'New-R3CliSection', 'New-R3CliBanner', 'New-R3CliLiteralBlock',
+    'New-R3CliWarning', 'New-R3CliInfo', 'New-R3CliSuccess', 'New-R3CliFailure', 'New-R3CliActivity', 'New-R3CliDiagnostic',
+    'New-R3CliColumn', 'New-R3CliTable', 'New-R3CliSemanticValue', 'New-R3CliTreeNode', 'New-R3CliTree',
+    'New-R3CliSpinner', 'New-R3CliProgressBar', 'New-R3CliActivityDisplay', 'New-R3CliProgressDisplay', 'New-R3CliStagesDisplay',
+    'New-R3CliOptionName', 'New-R3CliArgumentName', 'New-R3CliSyntaxSequence', 'New-R3CliOptional', 'New-R3CliRepeated',
+    'New-R3CliAlternatives', 'New-R3CliHelpSection', 'New-R3CliHelp'
+)
