@@ -241,22 +241,7 @@ public readonly record struct ByteSize : ISemanticValue
 
     public long Bytes { get; }
 
-    public IInlineContent Presentation
-    {
-        get
-        {
-            ReadOnlySpan<string> units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
-            decimal size = Bytes;
-            int unit = 0;
-            while (size >= 1024 && unit < units.Length - 1)
-            {
-                size /= 1024;
-                unit++;
-            }
-
-            return new Text(FormattableString.Invariant($"{size:0.##} {units[unit]}"));
-        }
-    }
+    public IInlineContent Presentation => new Text(SemanticPresentation.Binary(Bytes));
 }
 
 internal static class TextValidation

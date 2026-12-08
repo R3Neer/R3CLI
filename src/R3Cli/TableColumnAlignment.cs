@@ -26,11 +26,12 @@ internal static class TableColumnAlignment
             var current = value switch
             {
                 sbyte or byte or short or ushort or int or uint or long or ulong or nint or nuint
-                    or Int128 or UInt128 or Half or float or double or decimal or BigInteger => TableColumnCategory.Number,
+                    or Int128 or UInt128 or Half or float or double or decimal or BigInteger
+                    or ByteSize or Percentage or TransferRate => TableColumnCategory.Number,
                 string or char => TableColumnCategory.Text,
                 bool => TableColumnCategory.Boolean,
-                DateTime or DateTimeOffset or DateOnly or TimeOnly => TableColumnCategory.DateTime,
-                TimeSpan => TableColumnCategory.Duration,
+                DateTime or DateTimeOffset or DateOnly or TimeOnly or Timestamp or CalendarDate or TimeOfDay => TableColumnCategory.DateTime,
+                TimeSpan or Duration => TableColumnCategory.Duration,
                 _ => TableColumnCategory.Other
             };
             if (category is not null && category != current)

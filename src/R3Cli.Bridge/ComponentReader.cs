@@ -40,7 +40,7 @@ internal static class ComponentReader
             foreach (var field in schema.GetProperty("fields").EnumerateObject())
             {
                 string type = GetText(field.Value, "type");
-                if (type is not ("bytesize" or "string" or "integer" or "float64" or "boolean" or "null"))
+                if (!SemanticValueCodec.IsSemantic(type) && type is not ("string" or "integer" or "float64" or "boolean" or "null"))
                     throw new ArgumentException($"Unsupported field type '{type}' in this slice.");
                 types.Add(field.Name, type);
             }
@@ -61,16 +61,25 @@ internal static class ComponentReader
 
     private static object? ReadValue(JsonElement value, string? type)
     {
-        if (type is null && value.ValueKind == JsonValueKind.Object
-            && value.TryGetProperty("$type", out var tag) && tag.GetString() == "bytesize")
-            return new ByteSize(value.GetProperty("value").GetInt64());
+        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("$type", out var tag))
+        {
+            string tagType = tag.GetString() ?? throw new ArgumentException("Expected a semantic type tag.");
+            if (!SemanticValueCodec.IsSemantic(tagType)
+                || value.EnumerateObject().Count() != 2 || !value.TryGetProperty("value", out var explicitValue))
+                throw new ArgumentException("Invalid semantic value tag.");
+            if (type is not null && type != tagType)
+                throw new ArgumentException("The semantic tag does not match the field schema.");
+            return SemanticValueCodec.Decode(tagType, explicitValue);
+        }
+
+        if (type is not null && SemanticValueCodec.IsSemantic(type))
+            return SemanticValueCodec.Decode(type, value);
 
         if (type is not null)
         {
             return type switch
             {
-                "bytesize" => new ByteSize(value.GetInt64()),
-                "string" => value.GetString(),
+                "string" => value.GetString() ?? throw new ArgumentException("Expected a string."),
                 "integer" => value.GetInt64(),
                 "float64" => Finite(value.GetDouble()),
                 "boolean" => value.GetBoolean(),
@@ -86,7 +95,7 @@ internal static class ComponentReader
             JsonValueKind.True => true,
             JsonValueKind.False => false,
             JsonValueKind.Number when value.TryGetInt64(out long integer) => integer,
-            JsonValueKind.Number => Finite(value.GetDouble()),
+            JsonValueKind.Number when value.GetRawText().IndexOfAny(['.', 'e', 'E']) >= 0 => Finite(value.GetDouble()),
             _ => throw new ArgumentException("Unsupported source value in this slice.")
         };
     }
