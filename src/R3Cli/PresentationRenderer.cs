@@ -114,7 +114,8 @@ internal sealed partial class PresentationRenderer(
         bool hadBreak = false;
         foreach (var item in Records(block, "items"))
         {
-            switch (StringField(item, "kind"))
+            string kind = StringField(item, "kind");
+            switch (kind)
             {
                 case "text":
                 case "subtext":
@@ -150,8 +151,27 @@ internal sealed partial class PresentationRenderer(
                     logical.AddRange(leader);
                     prefix += leader.Sum(glyph => glyph.Cells);
                     break;
+                case var _ when IsHelpSyntax(kind):
+                    FlushFragments();
+                    foreach (var glyph in SyntaxGlyphs(item, width, prefix))
+                    {
+                        if (glyph.Text == "\n")
+                        {
+                            foreach (var row in StaticLineLayout.Wrap(logical, alignment, availableWidth: width))
+                                yield return row;
+                            logical.Clear();
+                            prefix = 0;
+                            hadBreak = true;
+                        }
+                        else
+                        {
+                            logical.Add(glyph);
+                            prefix += glyph.Cells;
+                        }
+                    }
+                    break;
                 default:
-                    throw new ArgumentException($"Unsupported inline component kind '{StringField(item, "kind")}'.");
+                    throw new ArgumentException($"Unsupported inline component kind '{kind}'.");
             }
         }
 

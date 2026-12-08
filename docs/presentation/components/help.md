@@ -23,6 +23,8 @@ These are API extracts, not implementation bodies or a compiling source file.
 ```csharp
 public sealed class Help : IComponent
 {
+    public Help(string description, params IEnumerable<HelpSection> sections);
+    public Help Configure(Action<HelpBuilder> configure);
     public string Description { get; }
     public IReadOnlyList<HelpSection> Sections { get; }
     public Help SelectSections(params IEnumerable<string> ids);
@@ -93,7 +95,7 @@ classDiagram
 
 ## Behavior and validation
 
-Generation builds automatic sections, invokes ConfigureHelp, validates and freezes. GetHelp never executes the command. SelectSections with no IDs returns the full view; requested IDs preserve page order, deduplicate, omit introductory prose and reject unknown/absent sections without mutating the page. AddContent appends, can activate an omitted standard section, rejects unknown IDs and ignores empty content. AddSection inserts after an existing anchor or appends; duplicates/absent anchors fail and repeated insertions retain call order. No CustomHelpSection or automatic-content removal API.
+A C# author can construct a Help page from explicit sections and use Configure to create a revised page through HelpBuilder. Construction, configuration and selection leave the supplied pages unchanged. Command help generation builds automatic sections, invokes ConfigureHelp, validates and freezes. GetHelp never executes the command. SelectSections with no IDs returns the full view; requested IDs preserve page order, deduplicate, omit introductory prose and reject unknown/absent sections without mutating the page. AddContent appends, can activate an omitted standard section, rejects unknown IDs and ignores empty content. AddSection inserts after an existing anchor or appends; duplicates/absent anchors fail and repeated insertions retain call order. No CustomHelpSection or automatic-content removal API.
 
 ## Presentation
 

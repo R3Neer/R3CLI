@@ -46,8 +46,17 @@ internal sealed partial class PresentationRenderer
             yield break;
         }
 
-        if (kind == "section")
+        if (kind == "help")
         {
+            foreach (var item in HelpItems(component, depth, indentation, layoutWidth))
+                yield return item;
+            yield break;
+        }
+
+        if (kind is "section" or "help-section")
+        {
+            if (kind == "help-section" && ContainsBanner(component))
+                throw new ArgumentException("Help sections cannot contain a banner.");
             foreach (var item in SectionItems(component, depth, indentation, layoutWidth))
                 yield return item;
             yield break;
@@ -74,6 +83,7 @@ internal sealed partial class PresentationRenderer
                 LeaderGlyphs(component, 0, width).ToList(), "left", availableWidth: width),
             "blank-line" => (IEnumerable<Segment[]>)[[]],
             "field" => FieldRows(component, width),
+            _ when IsHelpSyntax(kind) => SyntaxRows(component, width),
             "separator" => RuleRows(OptionalString(component, "symbol") ?? "─", width),
             _ => throw new ArgumentException($"Unsupported component kind '{kind}'.")
         };
@@ -122,7 +132,8 @@ internal sealed partial class PresentationRenderer
     private static bool ContainsSection(PortableValue.Record record) =>
         StringField(record, "kind") switch
         {
-            "section" => true,
+            "section" or "help-section" => true,
+            "help" => Records(record, "sections").Any(),
             "view" => Records(record, "children").Any(ContainsSection),
             _ => false
         };

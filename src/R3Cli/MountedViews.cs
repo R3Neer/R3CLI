@@ -158,6 +158,8 @@ internal sealed class MountedViews(OutputSession owner) : IDisposable
                     View view => new ViewItem.ChildView(BuildView(view, parent)),
                     StagesDisplay stages => new ViewItem.Container(stages.DescribeWithStages(new PortableValue.Sequence([])),
                         "stages", BuildItems(stages.Stages, parent)),
+                    Help help => new ViewItem.Container(help.DescribeWithSections(new PortableValue.Sequence([])),
+                        "sections", BuildItems(help.Sections, parent)),
                     Section section => new ViewItem.Container(section.DescribeWithChildren(new PortableValue.Sequence([])),
                         "children", BuildItems(section.Children, parent)),
                     null => throw new ArgumentException("Expected a non-null component.", nameof(components)),

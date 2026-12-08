@@ -130,6 +130,20 @@ internal static partial class PresentationInput
             case "stages-display":
                 ReadStages(component, fields);
                 break;
+            case "help":
+                ReadHelp(component, fields);
+                break;
+            case "help-section":
+                ReadHelpSection(component, fields);
+                break;
+            case "option-name":
+            case "argument-name":
+            case "syntax-sequence":
+            case "optional":
+            case "repeated":
+            case "alternatives":
+                ReadSyntax(component, kind, fields);
+                break;
             case "table":
                 CheckFields(component, ["kind", "columns", "rows"]);
                 ReadTable(component, fields);
@@ -143,21 +157,26 @@ internal static partial class PresentationInput
     private static bool Allows(Placement placement, string kind) => placement switch
     {
         Placement.Body => kind is "text" or "subtext" or "colored-text",
-        Placement.Inline => kind is "text" or "subtext" or "colored-text" or "command" or "tab-leader" or "spinner",
+        Placement.Inline or Placement.Cell => kind is "text" or "subtext" or "colored-text" or "command" or "tab-leader" or "spinner"
+            || IsHelpSyntax(kind),
         Placement.Leader => kind == "tab-leader",
         Placement.Spinner => kind == "spinner",
         Placement.Diagnostic => kind == "diagnostic",
         Placement.Task => kind is "activity-display" or "progress-display",
         Placement.NodeLine => kind == "line",
         Placement.Recovery => kind is "text" or "subtext" or "colored-text" or "command",
-        Placement.Cell => kind is "text" or "subtext" or "colored-text" or "command" or "tab-leader" or "spinner",
+        Placement.HelpSection => kind == "help-section",
         Placement.Block => kind is "text" or "subtext" or "warning" or "success"
             or "info" or "activity" or "failure" or "colored-text" or "command"
             or "title" or "section" or "banner" or "literal-block" or "diagnostic"
             or "spinner" or "activity-display" or "progress-bar" or "progress-display" or "stages-display"
-            or "table" or "tree" or "view" or "line" or "blank-line" or "field" or "separator" or "tab-leader",
+            or "table" or "tree" or "view" or "line" or "blank-line" or "field" or "separator" or "tab-leader" or "help" or "help-section"
+            || IsHelpSyntax(kind),
         _ => false
     };
+
+    private static bool IsHelpSyntax(string kind) => kind is "option-name" or "argument-name" or "syntax-sequence"
+        or "optional" or "repeated" or "alternatives";
 
     private static void ReadDiagnostic(JsonElement component, ImmutableDictionary<string, PortableValue>.Builder fields)
     {
@@ -308,5 +327,5 @@ internal static partial class PresentationInput
         return value;
     }
 
-    private enum Placement { Block, Inline, Body, Leader, Cell, NodeLine, Recovery, Spinner, Diagnostic, Task }
+    private enum Placement { Block, Inline, Body, Leader, Cell, NodeLine, Recovery, Spinner, Diagnostic, Task, HelpSection }
 }

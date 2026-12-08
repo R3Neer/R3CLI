@@ -14,7 +14,7 @@ public sealed class Title : TextBase
 
 public class Section : IComponent
 {
-    private readonly ImmutableArray<IComponent> _children;
+    private ImmutableArray<IComponent> _children;
 
     public Section(string title, params IEnumerable<ComponentInput> children)
         : this(title, null, ContentCapture.Blocks(children)) { }
@@ -43,6 +43,13 @@ public class Section : IComponent
     public string Title { get; }
     public int? Count { get; }
     public IReadOnlyList<IComponent> Children => _children;
+
+    internal Section AppendChildren(ImmutableArray<IComponent> children)
+    {
+        var copy = (Section)MemberwiseClone();
+        copy._children = _children.AddRange(children);
+        return copy;
+    }
 
     public virtual ComponentDescription ToDescription() => DescribeWithChildren(ContentCapture.Describe(_children));
 

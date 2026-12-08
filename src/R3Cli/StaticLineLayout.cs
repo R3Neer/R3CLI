@@ -95,9 +95,16 @@ internal static class StaticLineLayout
             int cells = 0;
             int breakAt = -1;
             bool seenContent = false;
+            bool preservingSpan = false;
             while (end < logical.Count)
             {
                 var glyph = logical[end];
+                if (end > start && glyph.PreferredSpan is > 0 && glyph.PreferredSpan <= width
+                    && cells + glyph.PreferredSpan > width)
+                {
+                    preservingSpan = true;
+                    break;
+                }
                 if (glyph.CanBreak && seenContent && !logical[end - 1].CanBreak && end < lastContent)
                     breakAt = end;
                 if (cells + glyph.Cells > width)
@@ -108,7 +115,8 @@ internal static class StaticLineLayout
             }
 
             // A soft break consumes the first ordinary space and keeps the rest of the run.
-            bool soft = end < logical.Count && breakAt > start;
+            bool soft = end < logical.Count && breakAt > start
+                && (!preservingSpan || breakAt == end - 1);
             yield return FormatRow(logical, start, soft ? breakAt : end, indentation, alignment, soft, availableWidth);
             start = soft ? breakAt + 1 : end;
             indentation = continuationIndent;
@@ -167,5 +175,5 @@ internal static class StaticLineLayout
         index > start && index < end - 1 && glyphs[index].CanBreak
             && glyphs[index - 1].Text != " " && glyphs[index + 1].Text != " ";
 
-    internal readonly record struct Glyph(string Text, Style Style, int Cells, bool CanBreak);
+    internal readonly record struct Glyph(string Text, Style Style, int Cells, bool CanBreak, int PreferredSpan = 0);
 }

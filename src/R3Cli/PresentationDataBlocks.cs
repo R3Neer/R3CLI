@@ -147,6 +147,7 @@ internal sealed partial class PresentationRenderer
     {
         "tab-leader" => new([], SecondaryStyle, cell),
         "spinner" => SpinnerCell(cell, width),
+        var kind when IsHelpSyntax(kind) => SyntaxCell(cell, width),
         "text" or "subtext" or "colored-text" or "command" => new(DisplayText(cell).Split('\n'), InlineStyle(cell)),
         _ => throw new ArgumentException("Expected static inline table cell content.")
     };
@@ -157,13 +158,28 @@ internal sealed partial class PresentationRenderer
         return new DisplayCell([glyph.Text], glyph.Style);
     }
 
-    private readonly record struct DisplayCell(string[] Lines, Style Style, PortableValue.Record? Leader = null)
+    private DisplayCell SyntaxCell(PortableValue.Record cell, int width)
     {
-        internal int NaturalWidth => Leader is null ? Lines.Max(Width)
-            : (int)Math.Max(1, ((PortableValue.Integer)Leader.Fields["width"]).Value);
+        int natural = SplitLogical(SyntaxGlyphs(cell, width, 0)).Max(line => line.Sum(glyph => glyph.Cells));
+        return new DisplayCell([], Style.Plain, SyntaxWidth: natural,
+            Syntax: available => SplitLogical(SyntaxGlyphs(cell, available, 0)));
+    }
+
+    private readonly record struct DisplayCell(string[] Lines, Style Style, PortableValue.Record? Leader = null, int? SyntaxWidth = null,
+        Func<int, IEnumerable<List<StaticLineLayout.Glyph>>>? Syntax = null)
+    {
+        internal int NaturalWidth => SyntaxWidth ?? (Leader is null ? Lines.Max(Width)
+            : (int)Math.Max(1, ((PortableValue.Integer)Leader.Fields["width"]).Value));
 
         internal IEnumerable<List<StaticLineLayout.Glyph>> LogicalLines(int width, Func<PortableValue.Record, int, int, IEnumerable<StaticLineLayout.Glyph>> leaderGlyphs)
         {
+            if (Syntax is not null)
+            {
+                foreach (var logical in Syntax(width))
+                    yield return logical;
+                yield break;
+            }
+
             if (Leader is not null)
             {
                 yield return leaderGlyphs(Leader, 0, width).ToList();
@@ -208,9 +224,9 @@ internal sealed partial class PresentationRenderer
 
     private bool TreeFits(TreeVisualNode[] nodes, int branch, int width) =>
         nodes.All(node => node.Depth == 0
-            || (long)node.Depth * branch + FirstDrawableWidth(node.Line) <= width);
+            || (long)node.Depth * branch + FirstDrawableWidth(node.Line, width) <= width);
 
-    private int FirstDrawableWidth(PortableValue.Record line)
+    private int FirstDrawableWidth(PortableValue.Record line, int width)
     {
         foreach (var item in Records(line, "items"))
         {
@@ -220,7 +236,9 @@ internal sealed partial class PresentationRenderer
             if (kind == "spinner")
                 return SpinnerGlyph(item, int.MaxValue).Cells;
 
-            foreach (var glyph in StaticLineLayout.Text(DisplayText(item), Style.Plain, int.MaxValue))
+            var glyphs = IsHelpSyntax(kind) ? SyntaxGlyphs(item, width, 0)
+                : StaticLineLayout.Text(DisplayText(item), Style.Plain, int.MaxValue);
+            foreach (var glyph in glyphs)
                 if (glyph.Cells > 0 && !string.IsNullOrWhiteSpace(glyph.Text))
                     return glyph.Cells;
         }
