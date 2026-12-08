@@ -44,10 +44,11 @@ public class Section : IComponent
     public int? Count { get; }
     public IReadOnlyList<IComponent> Children => _children;
 
-    public virtual ComponentDescription ToDescription()
+    public virtual ComponentDescription ToDescription() => DescribeWithChildren(ContentCapture.Describe(_children));
+
+    internal virtual ComponentDescription DescribeWithChildren(PortableValue.Sequence children)
     {
         var title = new PortableValue.Text(Title);
-        var children = ContentCapture.Describe(_children);
         return Count is int count
             ? Description.Create("section", ("title", title), ("children", children),
                 ("count", new PortableValue.Integer(count)))

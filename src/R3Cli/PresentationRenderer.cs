@@ -51,31 +51,43 @@ internal sealed partial class PresentationRenderer(
 
     internal void Write(ComponentDescription[] components, bool isUpdate)
     {
-        if (components.Length == 0)
-            return;
+        if (components.Length > 0)
+            Write(Prepare(components, isUpdate));
+    }
 
-        int width = readWidth() ?? StaticLineLayout.ReferenceWidth;
-        if (width <= 0)
-            return;
+    internal PreparedOutput Prepare(ComponentDescription[] components, bool isUpdate)
+    {
+        int width = Math.Max(0, readWidth() ?? StaticLineLayout.ReferenceWidth);
+        if (components.Length == 0 || width == 0)
+            return new PreparedOutput([], width);
 
+        // Materialize the complete composition before the session commits or the writer emits a row.
         var lines = ComposeRows(components.Select(Description.AsRecord), width).ToArray();
-        if (lines.Length == 0)
-            return;
-
-        bool styled = console is not null && configuration.Colour != "never";
-        if (styled && configuration.Background == "theme" && configuration.ThemeBackground is { } theme)
+        if (lines.Length > 0 && UsesStyles
+            && configuration.Background == "theme" && configuration.ThemeBackground is { } theme)
             lines = PaintRegion(lines, ParseRgb(theme));
         if (applyOuterSpacing && !isUpdate && configuration.MultilineSpacing && lines.Length > 1)
             lines = [[], .. lines, []];
 
-        if (styled)
-            console!.Write(new ComposedOutput(lines, writer.NewLine));
+        return new PreparedOutput(lines, width);
+    }
+
+    internal void Write(PreparedOutput prepared)
+    {
+        if (prepared.Rows.Length == 0)
+            return;
+
+        if (UsesStyles)
+            console!.Write(new ComposedOutput(prepared.Rows, writer.NewLine));
         else
-            foreach (var line in lines)
+            foreach (var line in prepared.Rows)
                 writer.WriteLine(string.Concat(line.Select(part => part.Text)));
 
         writer.Flush();
     }
+
+    private bool UsesStyles => console is not null && configuration.Colour != "never";
+
 
     private static Segment[][] PaintRegion(Segment[][] rows, Color background)
     {
@@ -339,3 +351,5 @@ internal sealed partial class PresentationRenderer(
         }
     }
 }
+
+internal readonly record struct PreparedOutput(Segment[][] Rows, int Width);

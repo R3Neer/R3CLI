@@ -38,14 +38,20 @@ public static class Output
         Update(view, ContentCapture.Blocks(content));
 
     public static ViewHandle Update(this ViewHandle view, IEnumerable<IComponent> content) =>
-        view.Session.Update(view, content);
+        OwnerOf(view).Update(view, content);
 
-    public static void Close(this ViewHandle view) => view.Session.Close(view);
-    public static void Remove(this ViewHandle view) => view.Session.Remove(view);
+    public static void Close(this ViewHandle view) => OwnerOf(view).Close(view);
+    public static void Remove(this ViewHandle view) => OwnerOf(view).Remove(view);
 
     public static ViewHandle Show(this IComponent component) => Show(Enumerable.Repeat(component, 1));
     public static string ToJson(this IComponent component) => component.ToDescription().ToJson();
     public static string ToJson(this ComponentDescription description) => Description.ToJson(description);
+
+    private static OutputSession OwnerOf(ViewHandle view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        return view.Owner ?? throw new InvalidOperationException("The view has not been mounted.");
+    }
 
     private static OutputScope Push(OutputSession session)
     {
@@ -84,15 +90,6 @@ public sealed class OutputScope : IDisposable
     }
 }
 
-public sealed class ViewHandle
-{
-    internal ViewHandle(OutputSession session) => Session = session;
-    internal OutputSession Session { get; }
-    internal ViewState State { get; set; }
-}
-
-internal enum ViewState { Active, Closed, Removed }
-
 internal sealed class OutputSession(
     TextWriter writer,
     OutputConfiguration configuration,
@@ -104,6 +101,9 @@ internal sealed class OutputSession(
     private readonly PresentationRenderer _renderer = new(writer, MakeConsole(writer, configuration.Colour, channel),
         WidthProvider(channel), configuration, applyOuterSpacing);
     private bool _disposed;
+    private bool _changingPlacement;
+    private MountedViews? _mounted;
+    private MountedViews Placements => _mounted ??= new MountedViews(this);
 
     internal static OutputSession For(StandardChannel channel, OutputConfiguration configuration, bool applyOuterSpacing)
     {
@@ -142,24 +142,33 @@ internal sealed class OutputSession(
 
     internal ViewHandle Show(IEnumerable<IComponent> content)
     {
-        lock (_gate)
-        {
-            CheckAlive();
-            _renderer.Write(Capture(content));
-            return new ViewHandle(this);
-        }
+        ArgumentNullException.ThrowIfNull(content);
+        return Apply(() => Placements.PrepareShow([.. content]), isUpdate: false);
     }
 
     internal ViewHandle Update(ViewHandle view, IEnumerable<IComponent> content)
     {
+        ArgumentNullException.ThrowIfNull(content);
+        return Apply(() => Placements.PrepareUpdate(view, [.. content]), isUpdate: true);
+    }
+
+    private ViewHandle Apply(Func<MountedViews.PlacementChange> prepare, bool isUpdate)
+    {
         lock (_gate)
         {
-            CheckAlive();
-            if (view.State != ViewState.Active)
-                throw new InvalidOperationException(view.State == ViewState.Closed
-                    ? "The view is closed." : "The view was removed.");
-            _renderer.Write(Capture(content), isUpdate: true);
-            return view;
+            CheckPlacementAllowed();
+            _changingPlacement = true;
+            try
+            {
+                using var change = prepare();
+                _renderer.Write(_renderer.Prepare(change.Snapshot, isUpdate));
+                change.Commit();
+                return change.Handle;
+            }
+            finally
+            {
+                _changingPlacement = false;
+            }
         }
     }
 
@@ -167,9 +176,8 @@ internal sealed class OutputSession(
     {
         lock (_gate)
         {
-            CheckAlive();
-            if (view.State == ViewState.Active)
-                view.State = ViewState.Closed;
+            CheckPlacementAllowed();
+            Placements.Close(view);
         }
     }
 
@@ -177,8 +185,8 @@ internal sealed class OutputSession(
     {
         lock (_gate)
         {
-            CheckAlive();
-            view.State = ViewState.Removed;
+            CheckPlacementAllowed();
+            Placements.Remove(view);
         }
     }
 
@@ -188,6 +196,8 @@ internal sealed class OutputSession(
         {
             if (_disposed)
                 return;
+            CheckPlacementAllowed();
+            _mounted?.Dispose();
             writer.Flush();
             if (ownsWriter)
                 writer.Dispose();
@@ -195,12 +205,11 @@ internal sealed class OutputSession(
         }
     }
 
-    private void CheckAlive() => ObjectDisposedException.ThrowIf(_disposed, this);
-
-    private static ComponentDescription[] Capture(IEnumerable<IComponent> content)
+    private void CheckPlacementAllowed()
     {
-        ArgumentNullException.ThrowIfNull(content);
-        return [.. content.Select(component => component.ToDescription())];
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_changingPlacement)
+            throw new InvalidOperationException("The same output session cannot change during presentation.");
     }
 
     private sealed class BoundConsoleOutput(TextWriter writer, bool terminal, Func<int?> readWidth) : IAnsiConsoleOutput

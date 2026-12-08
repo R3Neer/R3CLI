@@ -166,6 +166,7 @@ public sealed class View : IComponent
     public View(IEnumerable<IComponent> content) => _initialContent = ContentCapture.Blocks(content);
 
     public IReadOnlyList<IComponent> InitialContent => _initialContent;
+    public ViewHandle Handle { get; } = new();
 
     public ComponentDescription ToDescription() =>
         Description.Create("view", ("children", ContentCapture.Describe(_initialContent)));
