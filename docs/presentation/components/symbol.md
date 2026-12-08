@@ -29,6 +29,8 @@ public readonly record struct Symbol
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/symbol|Python]], [[docs/integration/adapters/powershell/components/symbol|PowerShell]], [[docs/integration/adapters/nushell/components/symbol|Nushell]].
+
 ## Composition
 
 Symbol stores a pattern, not colour, width, a clock, owning component or fallback. Each owner decides whether it admits a repeating pattern or a single-grapheme indicator.

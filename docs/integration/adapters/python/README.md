@@ -35,3 +35,34 @@ with Session(bridge="path/to/R3Cli.Bridge.dll") as session:
 ```
 
 See [[docs/integration/adapter-session|Adapter session protocol]], [[docs/integration/component-input|Component input]] and [[docs/integration/structured-results|Structured results]].
+
+## Component references
+
+- [[docs/integration/adapters/python/components/activity-display|ActivityDisplay]]
+- [[docs/integration/adapters/python/components/activity|Activity]]
+- [[docs/integration/adapters/python/components/banner|Banner]]
+- [[docs/integration/adapters/python/components/blank-line|BlankLine]]
+- [[docs/integration/adapters/python/components/command|Command]]
+- [[docs/integration/adapters/python/components/diagnostic|Diagnostic]]
+- [[docs/integration/adapters/python/components/failure|Failure]]
+- [[docs/integration/adapters/python/components/field|Field]]
+- [[docs/integration/adapters/python/components/help|Help]]
+- [[docs/integration/adapters/python/components/info|Info]]
+- [[docs/integration/adapters/python/components/line|Line]]
+- [[docs/integration/adapters/python/components/literal-block|LiteralBlock]]
+- [[docs/integration/adapters/python/components/progress-bar|ProgressBar]]
+- [[docs/integration/adapters/python/components/progress-display|ProgressDisplay]]
+- [[docs/integration/adapters/python/components/section|Section]]
+- [[docs/integration/adapters/python/components/separator|Separator]]
+- [[docs/integration/adapters/python/components/spinner|Spinner]]
+- [[docs/integration/adapters/python/components/stages-display|StagesDisplay]]
+- [[docs/integration/adapters/python/components/subtext|Subtext]]
+- [[docs/integration/adapters/python/components/success|Success]]
+- [[docs/integration/adapters/python/components/symbol|Symbol]]
+- [[docs/integration/adapters/python/components/tab-leader|TabLeader]]
+- [[docs/integration/adapters/python/components/table|Table]]
+- [[docs/integration/adapters/python/components/text|Text]]
+- [[docs/integration/adapters/python/components/title|Title]]
+- [[docs/integration/adapters/python/components/tree|Tree]]
+- [[docs/integration/adapters/python/components/view|View]]
+- [[docs/integration/adapters/python/components/warning|Warning]]

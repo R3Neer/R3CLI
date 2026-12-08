@@ -32,6 +32,8 @@ public sealed class ProgressDisplay : TaskDisplay
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/progress-display|Python]], [[docs/integration/adapters/powershell/components/progress-display|PowerShell]], [[docs/integration/adapters/nushell/components/progress-display|Nushell]].
+
 ## Composition
 
 Specializes TaskDisplay and uses TaskProgress, Spinner and ProgressBar. Counts and state are separate. Use ActivityDisplay until an actual total is available, then replace it through the same output handle.

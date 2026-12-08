@@ -61,6 +61,8 @@ public Alternatives(params IEnumerable<InlineInput> items);
 public Alternatives(IEnumerable<IInlineContent> items);
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/help|Python]], [[docs/integration/adapters/powershell/components/help|PowerShell]], [[docs/integration/adapters/nushell/components/help|Nushell]].
+
 ## Composition
 
 HelpSection inherits Section geometry and adds a stable Id distinct from Title. Standard classes/IDs are UsageSection/usage, SubcommandsSection/subcommands, ParametersSection/parameters, OptionsSection/options, ExamplesSection/examples, InputOutputSection/io and NotesSection/notes. CommandHelp and DiagnosticHelp are generation templates, not two incompatible renderers. Inline/component input unions normalize strings to Text at authoring boundaries; typed collection overloads accept existing component sequences. Syntax arity and validation apply after normalization. Six inline syntax pieces compose usage: OptionName, ArgumentName, SyntaxSequence, Optional, Repeated and Alternatives.

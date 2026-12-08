@@ -28,6 +28,8 @@ public sealed class Separator : IComponent
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/separator|Python]], [[docs/integration/adapters/powershell/components/separator|PowerShell]], [[docs/integration/adapters/nushell/components/separator|Nushell]].
+
 ## Composition
 
 Uses Symbol as a pattern value. It is a block, not inline content. Section computes its own depth-specific patterns rather than changing a standalone Separator.

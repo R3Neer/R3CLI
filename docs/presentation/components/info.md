@@ -35,6 +35,8 @@ public sealed class ColoredInfo(string body)
 
 The ordinary class is inheritable so its coloured variant is a real subtype. ColoredInfo exposes only its string constructor: there is no colour, token or IMessageBody argument, and base constructors are not inherited. Its inherited Body is a ColoredText with no explicit colour/token. For a deliberately different colour, construct Info with an explicit ColoredText.
 
+Language adapters are documented for [[docs/integration/adapters/python/components/info|Python]], [[docs/integration/adapters/powershell/components/info|PowerShell]], [[docs/integration/adapters/nushell/components/info|Nushell]].
+
 ## Composition
 
 Both classes use the same normal/ASCII Symbol and indicator token. The ordinary IMessageBody overload preserves Text, Subtext or ColoredText without recolouring explicit choices. ColoredInfo supplies a body that inherits the symbol's effective colour. Neither class is inline or accepts arbitrary nested components.

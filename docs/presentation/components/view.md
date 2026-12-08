@@ -38,6 +38,8 @@ public sealed class ViewHandle
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/view|Python]], [[docs/integration/adapters/powershell/components/view|PowerShell]], [[docs/integration/adapters/nushell/components/view|Nushell]].
+
 ## Composition
 
 View accepts strings as Text and arbitrary ordered IComponent children, including nested Views. Ordinary reusable descriptions have no handle; an explicit View reserves one. Show also returns a root handle covering its arguments.

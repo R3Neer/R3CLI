@@ -26,6 +26,8 @@ public sealed class Banner : IComponent
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/banner|Python]], [[docs/integration/adapters/powershell/components/banner|PowerShell]], [[docs/integration/adapters/nushell/components/banner|Nushell]].
+
 ## Composition
 
 Composes a Title and two Separators using the same Symbol. The pattern is a value, not a child component.

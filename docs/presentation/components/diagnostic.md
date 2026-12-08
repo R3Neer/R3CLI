@@ -38,6 +38,8 @@ public sealed class Diagnostic : IComponent
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/diagnostic|Python]], [[docs/integration/adapters/powershell/components/diagnostic|PowerShell]], [[docs/integration/adapters/nushell/components/diagnostic|Nushell]].
+
 ## Composition
 
 Level selects Info, Success, Warning or Failure summary composition. Render bracketed code on a separate secondary line, optional Details text and an optional Try line with the recovery inline piece. It adds no Section or heading.

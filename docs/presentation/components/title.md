@@ -25,6 +25,8 @@ public sealed class Title(string value) : TextBase(value)
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/title|Python]], [[docs/integration/adapters/powershell/components/title|PowerShell]], [[docs/integration/adapters/nushell/components/title|Nushell]].
+
 ## Composition
 
 Inherits the non-instantiable TextBase foundation; see [[docs/presentation/composition|Composition]]. Cannot be placed in Line. Does not implement IMessageBody.

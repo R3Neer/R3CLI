@@ -30,3 +30,34 @@ r3cli close $view
 ```
 
 See [[docs/integration/adapter-session|Adapter session protocol]]. The plugin transport follows the [Nushell plugin protocol](https://www.nushell.sh/contributor-book/plugin_protocol_reference.html).
+
+## Component references
+
+- [[docs/integration/adapters/nushell/components/activity-display|Activity Display]]
+- [[docs/integration/adapters/nushell/components/activity|Activity]]
+- [[docs/integration/adapters/nushell/components/banner|Banner]]
+- [[docs/integration/adapters/nushell/components/blank-line|BlankLine]]
+- [[docs/integration/adapters/nushell/components/command|Command]]
+- [[docs/integration/adapters/nushell/components/diagnostic|Diagnostic]]
+- [[docs/integration/adapters/nushell/components/failure|Failure]]
+- [[docs/integration/adapters/nushell/components/field|Field]]
+- [[docs/integration/adapters/nushell/components/help|Help]]
+- [[docs/integration/adapters/nushell/components/info|Info]]
+- [[docs/integration/adapters/nushell/components/line|Line]]
+- [[docs/integration/adapters/nushell/components/literal-block|LiteralBlock]]
+- [[docs/integration/adapters/nushell/components/progress-bar|Progress Bar]]
+- [[docs/integration/adapters/nushell/components/progress-display|Progress Display]]
+- [[docs/integration/adapters/nushell/components/section|Section]]
+- [[docs/integration/adapters/nushell/components/separator|Separator]]
+- [[docs/integration/adapters/nushell/components/spinner|Spinner]]
+- [[docs/integration/adapters/nushell/components/stages-display|Stages Display]]
+- [[docs/integration/adapters/nushell/components/subtext|Subtext]]
+- [[docs/integration/adapters/nushell/components/success|Success]]
+- [[docs/integration/adapters/nushell/components/symbol|Symbol]]
+- [[docs/integration/adapters/nushell/components/tab-leader|TabLeader]]
+- [[docs/integration/adapters/nushell/components/table|Table]]
+- [[docs/integration/adapters/nushell/components/text|Text and ColoredText]]
+- [[docs/integration/adapters/nushell/components/title|Title]]
+- [[docs/integration/adapters/nushell/components/tree|Tree]]
+- [[docs/integration/adapters/nushell/components/view|View]]
+- [[docs/integration/adapters/nushell/components/warning|Warning]]

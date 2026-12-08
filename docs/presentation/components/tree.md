@@ -67,6 +67,8 @@ public sealed class Tree : IComponent
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/tree|Python]], [[docs/integration/adapters/powershell/components/tree|PowerShell]], [[docs/integration/adapters/nushell/components/tree|Nushell]].
+
 ## Composition
 
 TreeNode is not IComponent; Tree supplies its position and connectors. TreeNode<TData> retains the typed original object in Value. Data independently declares named structured fields, not the original object or its formatted label. Consumer subclasses can be heterogeneous. There is no public concrete Node, no invisible root and no forest constructor. From is the short path for existing nested data: its required data, children and presentation selectors receive the current source object during construction. The lambda parameter name is chosen by the caller. No selector runs on repaint; no reflection invents fields. Its presentation callback and TreeNode.Presentation consistently name the mapping from original data to the displayed Line; data and children do not change when that line is formatted.

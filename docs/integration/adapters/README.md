@@ -16,6 +16,7 @@ The C# API is available directly to .NET consumers. The other language APIs send
 - [[docs/integration/adapter-session|Session protocol]]
 - [[docs/integration/adapter-references|Component references]]
 - [[docs/integration/structured-results|Structured results]]
+- [[docs/integration/local-artifacts|Local presentation artifacts]]
 
 ## Reading guide
 

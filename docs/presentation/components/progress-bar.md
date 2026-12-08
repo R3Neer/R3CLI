@@ -25,6 +25,8 @@ public sealed class ProgressBar : IComponent
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/progress-bar|Python]], [[docs/integration/adapters/powershell/components/progress-bar|PowerShell]], [[docs/integration/adapters/nushell/components/progress-bar|Nushell]].
+
 ## Composition
 
 ProgressBar is the standalone known-total bar. Use ProgressDisplay to obtain a ready-made title, state indicator, counts and details. It is a block and does not itself own a ViewHandle.

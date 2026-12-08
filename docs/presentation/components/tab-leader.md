@@ -36,6 +36,8 @@ public readonly record struct TabLeader : IInlineContent
 
 Width is the target cell width of the complete preceding logical prefix, not a number of pattern repetitions and not a Field label-width property. Symbol is optional: null means padding with ordinary spaces. Both properties are get-only; the constructor validates before retaining them. Generated record equality compares immutable values. Boxing through an object or interface may allocate; value representation makes no zero-allocation guarantee.
 
+Language adapters are documented for [[docs/integration/adapters/python/components/tab-leader|Python]], [[docs/integration/adapters/powershell/components/tab-leader|PowerShell]], [[docs/integration/adapters/nushell/components/tab-leader|Nushell]].
+
 ## Composition
 
 TabLeader is an inline value component. Line places it among ordered pieces; Field also accepts it as its optional separator. The enclosing inline layout provides the entire preceding logical prefix and applies the shared terminal-cell width profile.

@@ -28,6 +28,8 @@ public sealed class BlankLine : IComponent
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/blank-line|Python]], [[docs/integration/adapters/powershell/components/blank-line|PowerShell]], [[docs/integration/adapters/nushell/components/blank-line|Nushell]].
+
 ## Composition
 
 BlankLine implements IComponent only. It can be a Show argument or a child of Section/View. It never implements IInlineContent; new Line(new BlankLine()) is invalid.

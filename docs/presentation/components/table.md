@@ -87,6 +87,8 @@ public sealed class Table : IComponent
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/table|Python]], [[docs/integration/adapters/powershell/components/table|PowerShell]], [[docs/integration/adapters/nushell/components/table|Nushell]].
+
 ## Composition
 
 Table composes a header row, a default [[docs/presentation/components/separator|Separator]] and the data rows. Headers are required structural strings. String columns map labels to zero-based positional selectors. Explicit Column selects one index or field; Column<TData> reads an existing application object with a selector. These source descriptors do not require CLR reflection or property-name strings. From normalizes selected cell values into Rows and positional Columns, retaining each source object through Row.Source. Source is null for manually supplied positional/named Rows. Generic descriptors are construction inputs, not subclasses of Column or new table kinds. Internal helper names are implementation choices.

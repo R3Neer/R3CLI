@@ -37,6 +37,8 @@ public class Section : IComponent
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/section|Python]], [[docs/integration/adapters/powershell/components/section|PowerShell]], [[docs/integration/adapters/nushell/components/section|Nushell]].
+
 ## Composition
 
 Strings normalize to Text through ComponentInput. Collection overloads accept existing component sequences directly. Children are arbitrary supported IComponent blocks, including sections. HelpSection specializes Section and retains its geometry. Descriptions store no mutable parent or level.

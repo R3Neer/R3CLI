@@ -31,6 +31,8 @@ public sealed class Line : IComponent
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/line|Python]], [[docs/integration/adapters/powershell/components/line|PowerShell]], [[docs/integration/adapters/nushell/components/line|Nushell]].
+
 ## Composition
 
 Items normalize from string or IInlineContent and are stored as IInlineContent. Text, Subtext, Command, Spinner, TabLeader and supported inline syntax pieces qualify. Line itself is not IInlineContent. BlankLine, Title, Section and standard messages cannot be inserted.

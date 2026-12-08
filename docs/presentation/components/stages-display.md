@@ -33,6 +33,8 @@ public sealed class StagesDisplay : IComponent
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/stages-display|Python]], [[docs/integration/adapters/powershell/components/stages-display|PowerShell]], [[docs/integration/adapters/nushell/components/stages-display|Nushell]].
+
 ## Composition
 
 Composes a Section and one explicit child View per supplied TaskDisplay. Stages exposes ordered Views, allowing stage handle updates after mounting. It accepts ActivityDisplay and ProgressDisplay through TaskDisplay.

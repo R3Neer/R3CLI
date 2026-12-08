@@ -37,6 +37,8 @@ public sealed class Field : IComponent
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/field|Python]], [[docs/integration/adapters/powershell/components/field|PowerShell]], [[docs/integration/adapters/nushell/components/field|Nushell]].
+
 ## Composition
 
 Composes a secondary label and separator followed by normal text. Omission of separator produces the ordinary colon and space. An explicit TabLeader replaces that complete colon-and-space sequence. The value uses the shared TextBase conversion policy and retains its original value and type; this does not turn a label/value presentation into a domain record.

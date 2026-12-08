@@ -28,6 +28,8 @@ public sealed class Subtext(object? value) : TextBase(value), IMessageBody
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/subtext|Python]], [[docs/integration/adapters/powershell/components/subtext|PowerShell]], [[docs/integration/adapters/nushell/components/subtext|Nushell]].
+
 ## Composition
 
 Inherits the non-instantiable TextBase foundation; see [[docs/presentation/composition|Composition]]. Can be placed in Line. Implements IMessageBody and can be a standard message body.

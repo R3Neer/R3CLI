@@ -33,6 +33,8 @@ public sealed class ActivityDisplay : TaskDisplay
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/activity-display|Python]], [[docs/integration/adapters/powershell/components/activity-display|PowerShell]], [[docs/integration/adapters/nushell/components/activity-display|Nushell]].
+
 ## Composition
 
 Specializes TaskDisplay from [[docs/presentation/progress-model|Progress model]]. Reuses Spinner and Text/Subtext; an optional Diagnostic remains a structured explanation. Use this when no reliable total exists.

@@ -31,3 +31,34 @@ try {
 ```
 
 See [[docs/integration/adapter-session|Adapter session protocol]], [[docs/integration/component-input|Component input]] and [[docs/integration/structured-results|Structured results]].
+
+## Component references
+
+- [[docs/integration/adapters/powershell/components/activity-display|ActivityDisplay]]
+- [[docs/integration/adapters/powershell/components/activity|Activity]]
+- [[docs/integration/adapters/powershell/components/banner|Banner]]
+- [[docs/integration/adapters/powershell/components/blank-line|BlankLine]]
+- [[docs/integration/adapters/powershell/components/command|Command]]
+- [[docs/integration/adapters/powershell/components/diagnostic|Diagnostic]]
+- [[docs/integration/adapters/powershell/components/failure|Failure]]
+- [[docs/integration/adapters/powershell/components/field|Field]]
+- [[docs/integration/adapters/powershell/components/help|Help]]
+- [[docs/integration/adapters/powershell/components/info|Info]]
+- [[docs/integration/adapters/powershell/components/line|Line]]
+- [[docs/integration/adapters/powershell/components/literal-block|LiteralBlock]]
+- [[docs/integration/adapters/powershell/components/progress-bar|ProgressBar]]
+- [[docs/integration/adapters/powershell/components/progress-display|ProgressDisplay]]
+- [[docs/integration/adapters/powershell/components/section|Section]]
+- [[docs/integration/adapters/powershell/components/separator|Separator]]
+- [[docs/integration/adapters/powershell/components/spinner|Spinner]]
+- [[docs/integration/adapters/powershell/components/stages-display|StagesDisplay]]
+- [[docs/integration/adapters/powershell/components/subtext|Subtext]]
+- [[docs/integration/adapters/powershell/components/success|Success]]
+- [[docs/integration/adapters/powershell/components/symbol|Symbol]]
+- [[docs/integration/adapters/powershell/components/tab-leader|TabLeader]]
+- [[docs/integration/adapters/powershell/components/table|Table]]
+- [[docs/integration/adapters/powershell/components/text|Text]]
+- [[docs/integration/adapters/powershell/components/title|Title]]
+- [[docs/integration/adapters/powershell/components/tree|Tree]]
+- [[docs/integration/adapters/powershell/components/view|View]]
+- [[docs/integration/adapters/powershell/components/warning|Warning]]

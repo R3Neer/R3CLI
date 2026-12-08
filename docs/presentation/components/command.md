@@ -25,6 +25,8 @@ public sealed class Command(string value) : TextBase(value), IInlineContent
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/command|Python]], [[docs/integration/adapters/powershell/components/command|PowerShell]], [[docs/integration/adapters/nushell/components/command|Nushell]].
+
 ## Composition
 
 Inherits the non-instantiable TextBase foundation; see [[docs/presentation/composition|Composition]]. Can be placed in Line. Does not implement IMessageBody.

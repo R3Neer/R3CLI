@@ -27,6 +27,8 @@ public sealed class LiteralBlock : IComponent
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/literal-block|Python]], [[docs/integration/adapters/powershell/components/literal-block|PowerShell]], [[docs/integration/adapters/nushell/components/literal-block|Nushell]].
+
 ## Composition
 
 Contains literal text, not a nested component tree. The foreground remains ordinary Text; the local background covers content and padding even when output.background preserves the general terminal background. Resolve both from the preset and token overrides. With neutral fallback and no explicit local override, preserve the terminal background while retaining padding and lower spacing; colour-disabled output emits no coloured rectangle.

@@ -46,6 +46,8 @@ public sealed class ColoredText : TextBase, IMessageBody
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/text|Python]], [[docs/integration/adapters/powershell/components/text|PowerShell]], [[docs/integration/adapters/nushell/components/text|Nushell]].
+
 ## Composition
 
 Inherits the non-instantiable TextBase foundation; see [[docs/presentation/composition|Composition]]. Both types can be placed in Line and implement IMessageBody. ColoredText has no implicit string conversion.

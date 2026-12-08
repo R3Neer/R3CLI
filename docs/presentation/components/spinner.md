@@ -40,6 +40,8 @@ public sealed class Spinner : IInlineContent
 }
 ```
 
+Language adapters are documented for [[docs/integration/adapters/python/components/spinner|Python]], [[docs/integration/adapters/powershell/components/spinner|PowerShell]], [[docs/integration/adapters/nushell/components/spinner|Nushell]].
+
 ## Composition
 
 Spinner is inline, unlike static Activity. Symbol frames contain no colour or timing. TimedFrames is one FrameSource; SelectedFrame supplies an explicit index. FrameSelector<TState> is a pure consumer function, not a scheduler.

@@ -35,6 +35,8 @@ These are API extracts; method bodies are omitted.
 
 {{Member responsibilities}}
 
+{{Links to the Python, PowerShell and Nushell companion references}}
+
 ## Composition
 
 {{Accepted children, supporting types and reused components}}
