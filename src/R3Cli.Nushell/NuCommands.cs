@@ -45,9 +45,25 @@ internal sealed class NuCommands : IDisposable
                 session.Request(name == "r3cli close" ? "close" : "remove", new JsonObject { ["handle"] = handle });
                 return null;
             }
+            case "r3cli to-json":
+                string json = BridgeSession.NormalizeComponent(AsInput(OneInput(incoming, positional)));
+                return NuValues.Write(JsonValue.Create(json), span);
+            case "r3cli from-json-result":
+                return NuResultInput.Project(OneInput(incoming, positional), named, span);
             default:
                 throw new BridgeRequestException("Command.Unknown", $"Unknown plugin command '{name}'.");
         }
+    }
+
+    private static JsonNode? OneInput(JsonNode? pipeline, JsonElement positional)
+    {
+        if (positional.GetArrayLength() > 0)
+        {
+            if (pipeline is not null)
+                throw new BridgeRequestException("Input.Invalid", "Supply the input either as an argument or in the pipeline.");
+            return NuValues.Read(positional[0]);
+        }
+        return pipeline;
     }
 
     private (BridgeSession Session, string Id) ResolveHandle(JsonElement positional, JsonNode? input)

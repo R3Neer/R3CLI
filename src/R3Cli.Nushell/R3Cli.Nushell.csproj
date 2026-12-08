@@ -8,4 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../R3Cli/R3Cli.csproj" />
+  </ItemGroup>
 </Project>

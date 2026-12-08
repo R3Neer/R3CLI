@@ -11,7 +11,12 @@ internal static class NuSignatures
         Command("close", "Keep a view visible and stop updating it.",
             "Any", "Nothing", optional: [Handle]),
         Command("remove", "Remove a live view.",
-            "Any", "Nothing", optional: [Handle])
+            "Any", "Nothing", optional: [Handle]),
+        Command("to-json", "Export a presentation component to versioned JSON.",
+            "Any", "String", optional: [Position("component", "A component to export.")]),
+        Command("from-json-result", "Read versioned result JSON as a Nushell value.",
+            "Any", "Any", optional: [Position("document", "A structured result document.")],
+            flags: [Flag("schemas", "Inline schema definitions keyed by schema ID.", new { Record = Array.Empty<object>() })])
     };
 
     private static object Handle => Position("handle", "An R3CLI view handle.");
@@ -23,7 +28,8 @@ internal static class NuSignatures
         string output,
         object[]? required = null,
         object[]? optional = null,
-        object? rest = null)
+        object? rest = null,
+        object[]? flags = null)
         => new
         {
             sig = new
@@ -35,15 +41,7 @@ internal static class NuSignatures
                 required_positional = required ?? [],
                 optional_positional = optional ?? [],
                 rest_positional = rest,
-                named = new[]
-                {
-                    new
-                    {
-                        @long = "help", @short = "h", arg = (object?)null,
-                        required = false, desc = "Display the help message for this command.",
-                        completion = (object?)null, default_value = (object?)null
-                    }
-                },
+                named = (flags ?? []).Prepend(Flag("help", "Display the help message for this command.", null, "h")),
                 input_output_types = new[] { new[] { input, output } },
                 allow_variants_without_examples = false,
                 is_filter = false,
@@ -54,6 +52,13 @@ internal static class NuSignatures
             },
             examples = Array.Empty<object>()
         };
+
+    private static object Flag(string name, string desc, object? arg, string? abbreviation = null) => new
+    {
+        @long = name, @short = abbreviation, arg,
+        required = false, desc,
+        completion = (object?)null, default_value = (object?)null
+    };
 
     private static object Position(string name, string desc) => new
     {

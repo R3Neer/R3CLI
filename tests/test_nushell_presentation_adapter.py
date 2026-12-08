@@ -18,6 +18,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 TIMEOUT = 35
+PRESENTATION_MODULE = ROOT / "nushell" / "r3cli" / "presentation.nu"
 
 NUSHELL_SESSION = r"""
 plugin use r3cli
@@ -97,6 +98,124 @@ require ((bridge-children $plugin_pid) == [$bridge_pid]) 'Close of a view closed
 """
 
 
+NUSHELL_NATIVE_TABLE = r"""
+plugin use r3cli
+
+def require [ok: bool, message: string] {
+    if not $ok {
+        error make {msg: $message}
+    }
+}
+
+let rows = (open --raw $env.R3CLI_TEST_RESULT | r3cli from-json-result)
+let selected_rows = ($rows | where size > 1024b)
+require (($selected_rows | length) == 1) 'The native filesize filter did not pick the expected row'
+let item = ($selected_rows | first)
+require ($item.name == 'chosen pack entry.jar') 'The native row lost its original name'
+require (($item.size | describe) == 'filesize' and $item.size == 2048b) 'ByteSize did not become a native filesize'
+require (($item.duration | describe) == 'duration' and $item.duration == 101ns) 'Duration did not retain 101 ns'
+require (($item.timestamp | describe) == 'datetime') 'Timestamp did not become a native datetime'
+require (($item.timestamp | format date '%Y-%m-%dT%H:%M:%S%:z') == '2026-12-08T14:30:00+01:30') 'Timestamp lost its local time or offset'
+require (($item.binary | describe) == 'binary' and $item.binary == 0x[00 01 ff]) 'Binary did not retain the exact bytes'
+require (($item.ratio | describe) == 'string' and $item.ratio == '0.725000000000000000001') 'Percentage must retain the exact decimal string'
+require (($item.rate | describe) == 'string' and $item.rate == '1234.000000000000000001') 'Transfer rate must retain the exact decimal string'
+require (($item.release | describe) == 'string' and $item.release == '5.0.0-rc.2+build.7') 'SemVer must retain its exact string'
+require (($item.day | describe) == 'string' and $item.day == '2026-12-08') 'Calendar date must retain exact date text'
+require (($item.clock | describe) == 'string' and $item.clock == '09:30:15.1234567') 'Time of day must retain all fractional digits'
+
+let columns = [(r3cli column 'File' --field name) (r3cli column 'Size' --field size)]
+let display = ($selected_rows | r3cli table $columns)
+let json = ($display | r3cli to-json)
+require (($json | describe) == 'string') 'to-json did not return a JSON string'
+let doc = ($json | from json)
+require ($doc.version == 1 and $doc.component.kind == 'table') 'Invalid presentation document'
+require (($doc.component.rows | length) == 1) 'Only the filtered row belongs in presentation'
+require ($doc.component.rows.0.0.text == 'chosen pack entry.jar' and $doc.component.rows.0.1.text == '2 KiB') 'The presentation document lost its selected row or formatted ByteSize'
+
+r3cli warning (r3cli text 'Selected native file') | r3cli show | ignore
+$display | r3cli show | ignore
+let plugin_pid = (plugin list | where name == r3cli | get 0.pid)
+let bridge_pid = (ps | where ppid == $plugin_pid | get pid | first)
+{adapter: nushell, projection: native-table, name: $item.name, plugin_pid: $plugin_pid, bridge_pid: $bridge_pid} | to json --raw
+"""
+
+NUSHELL_NATIVE_TREE = r"""
+plugin use r3cli
+
+def require [ok: bool, message: string] {
+    if not $ok {
+        error make {msg: $message}
+    }
+}
+
+let root = (r3cli from-json-result (open --raw $env.R3CLI_TEST_TREE))
+require ($root.data.children == 'application children field') 'The application children field must stay separate'
+let selected = ($root.children | where {|entry| $entry.data.name == 'Kept leaf'} | first)
+require (($selected.children | length) == 0) 'A leaf must retain its empty children list'
+let branch = (r3cli tree-node (r3cli line (r3cli text $selected.data.name)))
+let display = (r3cli tree (r3cli tree-node (r3cli line (r3cli text $root.data.name)) $branch))
+let json = (r3cli to-json $display)
+require (($json | describe) == 'string') 'Tree to-json did not return a JSON string'
+let doc = ($json | from json)
+require ($doc.version == 1 and $doc.component.kind == 'tree') 'Invalid tree presentation document'
+require (($doc.component.root.children | length) == 1) 'Only the selected branch belongs in presentation'
+
+let reference = {version: 1, schema: 'urn:r3cli-test:bytes:v1', data: 4096}
+let known = {'urn:r3cli-test:bytes:v1': {type: bytesize}}
+let size = ($reference | r3cli from-json-result --schemas $known)
+require (($size | describe) == 'filesize' and $size == 4096b) 'A named schema must resolve to the native type'
+let rejected = (try {
+    $reference | r3cli from-json-result --schemas {'urn:r3cli-test:other:v1': {type: bytesize}} | ignore
+    false
+} catch {
+    true
+})
+require $rejected 'An unknown local schema identifier must be rejected'
+
+$display | r3cli show | ignore
+let plugin_pid = (plugin list | where name == r3cli | get 0.pid)
+let bridge_pid = (ps | where ppid == $plugin_pid | get pid | first)
+{adapter: nushell, projection: native-tree, selected: $selected.data.name, plugin_pid: $plugin_pid, bridge_pid: $bridge_pid} | to json --raw
+"""
+
+
+def _native_table_fixture():
+    entries = {
+        "name": ("string", "chosen pack entry.jar"),
+        "size": ("bytesize", 2048),
+        "duration": ("duration", 101),
+        "timestamp": ("timestamp", "2026-12-08T14:30:00+01:30"),
+        "binary": ("binary", "AAH/"),
+        "ratio": ("percentage", "0.725000000000000000001"),
+        "rate": ("transfer-rate", "1234.000000000000000001"),
+        "release": ("semver", "5.0.0-rc.2+build.7"),
+        "day": ("calendar-date", "2026-12-08"),
+        "clock": ("time-of-day", "09:30:15.1234567"),
+    }
+    selected = {name: value for name, (_, value) in entries.items()}
+    lower = {**selected, "name": "unselected smaller entry.jar", "size": 512}
+    return {
+        "version": 1,
+        "schema": {"type": "sequence", "items": {"type": "record", "fields": {
+            name: {"type": kind} for name, (kind, _) in entries.items()
+        }}},
+        "data": [lower, selected],
+    }
+
+
+def _native_tree_fixture():
+    return {
+        "version": 1,
+        "data": {
+            "data": {"name": "Selected tree root", "children": "application children field"},
+            "children": [
+                {"data": {"name": "Excluded leaf"}, "children": []},
+                {"data": {"name": "Kept leaf"}, "children": []},
+            ],
+        },
+    }
+
+
 class NushellPresentationAdapter(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -164,22 +283,37 @@ class NushellPresentationAdapter(unittest.TestCase):
                 sleep(0.10)
         self.assertFalse(pending, f"Nushell did not reap its test processes: {pending}")
 
-    def test_nushell_plugin_keeps_and_disposes_the_implicit_session(self):
+    def run_presentation_driver(self, source, *, with_module=False):
         self.run_nushell(
             "-c", "plugin add --plugin-config $env.R3CLI_TEST_REGISTRY $env.R3CLI_TEST_PLUGIN_PATH"
         )
         self.assertTrue(self.registry.is_file(), f"Registry was not created at {self.registry}")
         script = self.folder / "native presentation driver.nu"
         use = f"plugin use --plugin-config r#'{self.registry}'# r3cli"
-        script.write_text(NUSHELL_SESSION.replace("plugin use r3cli", use, 1), encoding="utf-8")
-        stdout, stderr = self.run_nushell(str(script))
-        result = json.loads(stdout)
-        self.assertEqual("nushell", result["adapter"])
-        self.assertEqual("ok", result["status"])
-        self.assertIs(type(result["plugin_pid"]), int)
-        self.assertIs(type(result["bridge_pid"]), int)
-        self.assertNotEqual(result["plugin_pid"], result["bridge_pid"])
-        self.wait_for_exit(result["plugin_pid"], result["bridge_pid"])
+        if with_module:
+            self.assertTrue(PRESENTATION_MODULE.is_file(), f"Module not found: {PRESENTATION_MODULE}")
+            use += f"\nuse r#'{PRESENTATION_MODULE}'# *"
+        script.write_text(source.replace("plugin use r3cli", use, 1), encoding="utf-8")
+        return self.run_nushell(str(script))
+
+    def write_json_fixture(self, variable, name, document):
+        path = self.folder / name
+        path.write_text(json.dumps(document), encoding="utf-8")
+        self.environment[variable] = str(path)
+
+    def read_report_and_wait_for_exit(self, stdout):
+        report = json.loads(stdout)
+        plugin = report.pop("plugin_pid")
+        bridge = report.pop("bridge_pid")
+        self.assertIs(type(plugin), int)
+        self.assertIs(type(bridge), int)
+        self.assertNotEqual(plugin, bridge)
+        self.wait_for_exit(plugin, bridge)
+        return report
+
+    def test_nushell_plugin_keeps_and_disposes_the_implicit_session(self):
+        stdout, stderr = self.run_presentation_driver(NUSHELL_SESSION)
+        self.assertEqual({"adapter": "nushell", "status": "ok"}, self.read_report_and_wait_for_exit(stdout))
 
         for visible in (
             "Nushell warning for pack with spaces", "Nushell replacement after idle wait",
@@ -189,6 +323,34 @@ class NushellPresentationAdapter(unittest.TestCase):
         self.assertNotIn("\x1b", stderr)
         self.assertNotIn("Do not write invalid table", stderr)
         self.assertNotIn("Nushell rejected closed update", stderr)
+
+
+    def test_nushell_module_filters_native_table_and_keeps_channels_separate(self):
+        self.write_json_fixture("R3CLI_TEST_RESULT", "native rows with spaces.json", _native_table_fixture())
+        stdout, stderr = self.run_presentation_driver(NUSHELL_NATIVE_TABLE, with_module=True)
+        self.assertEqual(
+            {"adapter": "nushell", "projection": "native-table", "name": "chosen pack entry.jar"},
+            self.read_report_and_wait_for_exit(stdout),
+        )
+        self.assertIn("Selected native file", stderr)
+        self.assertIn("chosen pack entry.jar", stderr)
+        self.assertIn("2 KiB", stderr)
+        self.assertNotIn("unselected smaller entry.jar", stderr)
+        self.assertNotIn("application children field", stderr)
+        self.assertNotIn("\x1b", stderr)
+
+    def test_nushell_module_projects_tree_and_resolves_local_schemas(self):
+        self.write_json_fixture("R3CLI_TEST_TREE", "native tree with spaces.json", _native_tree_fixture())
+        stdout, stderr = self.run_presentation_driver(NUSHELL_NATIVE_TREE, with_module=True)
+        self.assertEqual(
+            {"adapter": "nushell", "projection": "native-tree", "selected": "Kept leaf"},
+            self.read_report_and_wait_for_exit(stdout),
+        )
+        self.assertIn("Selected tree root", stderr)
+        self.assertIn("Kept leaf", stderr)
+        self.assertNotIn("Excluded leaf", stderr)
+        self.assertNotIn("application children field", stderr)
+        self.assertNotIn("\x1b", stderr)
 
 
 if __name__ == "__main__":

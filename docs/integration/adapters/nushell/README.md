@@ -14,12 +14,17 @@ Use the plugin apphost named nu_plugin_r3cli. The initial target is Nushell 0.11
 
 The first r3cli show opens a session. Further Show, Update, Close and Remove calls reuse it. Closing a view freezes its group. The open session disables plugin idle collection until shutdown. The plugin closes the bridge when Nushell ends the plugin connection.
 
+After loading the plugin, import nushell/r3cli/presentation.nu for native component factories. A factory returns a composable record. Use r3cli to-json to export a presentation document. Use r3cli from-json-result to validate JSON and produce Nushell data for pipelines. A local --schemas record can resolve known schema identifiers.
+
+Filesizes, durations, dates with supported precision and binary values use native Nushell types. Decimal ratios and rates remain exact text. Semantic versions cross the plugin boundary as exact text and can be converted in Nushell with into semver. A native semver custom value must be converted to a string before passing it to the plugin.
+
 The registry used for a test launch can be selected explicitly with the Nushell command-line option --plugin-config. Registration commands affect the registry selected by that launch.
 
 ## Example
 
 ```nu
-let view = ({kind: warning, body: {kind: text, text: 'Checking files'}} | r3cli show)
+use ./nushell/r3cli/presentation.nu *
+let view = (r3cli warning 'Checking files' | r3cli show)
 'Checks complete' | r3cli update $view | ignore
 r3cli close $view
 ```
