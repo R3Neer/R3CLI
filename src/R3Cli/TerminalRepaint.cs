@@ -23,7 +23,7 @@ internal sealed class TerminalRepaint(StandardChannel channel)
 
             if (canOwn)
                 CaptureOwnership(before.Layout, before.Y, rows);
-            return _current is not null;
+            return _current?.Owner == this;
         }
     }
 
@@ -50,7 +50,10 @@ internal sealed class TerminalRepaint(StandardChannel channel)
             if (!HasState(old.End) || !TryMoveCursor(old.Layout, anchor.X, anchor.Y))
                 return false;
 
-            if (!HasState(anchor) || !ClearOwnedRows(old))
+            if (!HasState(anchor))
+                return false;
+
+            if (!ClearOwnedRows(old))
             {
                 RecoverPrevious(old, anchor);
                 return false;
