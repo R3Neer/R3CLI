@@ -32,10 +32,20 @@ internal static class PresentationInput
         {
             case "text":
             case "subtext":
-                CheckFields(component, ["kind", "text"], ["alignment"]);
+            case "colored-text":
+                CheckFields(component, kind == "colored-text" ? ["kind", "text", "colour"] : ["kind", "text"], ["alignment"]);
                 fields.Add("text", new PortableValue.Text(GetString(component, "text")));
                 ReadAlignment(component, fields, isColumn: false);
+                if (kind == "colored-text")
+                    fields.Add("colour", ReadColour(component.GetProperty("colour")));
                 break;
+            case "command":
+                CheckFields(component, ["kind", "text"]);
+                fields.Add("text", new PortableValue.Text(GetSingleLine(component, "text")));
+                break;
+            case "info":
+            case "activity":
+            case "failure":
             case "warning":
             case "success":
                 CheckFields(component, ["kind", "body"]);
@@ -85,13 +95,43 @@ internal static class PresentationInput
 
     private static bool Allows(Placement placement, string kind) => placement switch
     {
-        Placement.Body => kind is "text" or "subtext",
-        Placement.Inline => kind is "text" or "subtext" or "tab-leader",
+        Placement.Body => kind is "text" or "subtext" or "colored-text",
+        Placement.Inline => kind is "text" or "subtext" or "colored-text" or "command" or "tab-leader",
         Placement.Leader => kind == "tab-leader",
+        Placement.Cell => kind is "text" or "subtext" or "colored-text" or "command",
         Placement.Block => kind is "text" or "subtext" or "warning" or "success"
+            or "info" or "activity" or "failure" or "colored-text" or "command"
             or "table" or "view" or "line" or "blank-line" or "field" or "separator" or "tab-leader",
         _ => false
     };
+
+    private static PortableValue.Record ReadColour(JsonElement colour)
+    {
+        string mode = GetString(colour, "mode");
+        var fields = ImmutableDictionary<string, PortableValue>.Empty.Add("mode", new PortableValue.Text(mode));
+        switch (mode)
+        {
+            case "inherit":
+                CheckFields(colour, ["mode"]);
+                break;
+            case "literal":
+                CheckFields(colour, ["mode", "value"]);
+                string rgb = GetString(colour, "value");
+                if (rgb.Length != 7 || rgb[0] != '#' || !rgb.Skip(1).All(Uri.IsHexDigit))
+                    throw new ArgumentException("Expected a colour in #RRGGBB format.");
+                fields = fields.Add("value", new PortableValue.Text(rgb));
+                break;
+            case "token":
+                CheckFields(colour, ["mode", "name"]);
+                string token = GetString(colour, "name");
+                ArgumentException.ThrowIfNullOrEmpty(token);
+                fields = fields.Add("name", new PortableValue.Text(token));
+                break;
+            default:
+                throw new ArgumentException("Unknown colour mode.");
+        }
+        return new(fields);
+    }
 
     private static void ReadTable(JsonElement component, ImmutableDictionary<string, PortableValue>.Builder fields)
     {
@@ -107,7 +147,7 @@ internal static class PresentationInput
         ImmutableArray<PortableValue> rows = [.. component.GetProperty("rows").EnumerateArray().Select(row =>
         {
             ImmutableArray<PortableValue> cells = [.. row.EnumerateArray().Select(cell =>
-                ReadComponent(cell, Placement.Body))];
+                ReadComponent(cell, Placement.Cell))];
             if (cells.Length != columns.Length)
                 throw new ArgumentException("The row width does not match the columns.");
             return new PortableValue.Sequence(cells);
@@ -170,5 +210,5 @@ internal static class PresentationInput
         return value;
     }
 
-    private enum Placement { Block, Inline, Body, Leader }
+    private enum Placement { Block, Inline, Body, Leader, Cell }
 }

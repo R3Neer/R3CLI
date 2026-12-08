@@ -8,6 +8,9 @@ Terminal check, separate from the redirected-stream tests: run the same bridge
 with --demo-report in an interactive terminal. Inspect the header rule, the
 "2 KiB" cell, and the warning marker. Then redirect stdout and leave stderr
 attached to a terminal to verify the warning still appears on that destination.
+To inspect message colours, send the _message_report fixture to --session
+in a colour-capable terminal, redirecting protocol stdout to a file or null
+while leaving stderr interactive. Repeat with NO_COLOR set for plain output.
 """
 
 import argparse
@@ -146,6 +149,79 @@ def _invalid_static_view():
             {"kind": "line", "items": [{"kind": "blank-line"}]},
         ],
     })
+
+def _colored_text(text, mode, **selection):
+    return {"kind": "colored-text", "text": text, "colour": {"mode": mode, **selection}}
+
+
+def _message_report():
+    return _description(
+        {
+            "kind": "view",
+            "children": [
+                {"kind": "info", "body": {"kind": "text", "text": "Using the project"}},
+                {"kind": "success", "body": {"kind": "subtext", "text": "Configuration saved"}},
+                {
+                    "kind": "warning",
+                    "body": _colored_text("Optional metadata is missing", "inherit"),
+                },
+                {
+                    "kind": "failure",
+                    "body": _colored_text("Could not complete", "literal", value="#E879F9"),
+                },
+                {
+                    "kind": "activity",
+                    "body": _colored_text("Checking metadata", "token", name="accent.foreground"),
+                },
+                _colored_text("Outside a message", "inherit"),
+                {
+                    "kind": "line",
+                    "items": [
+                        {"kind": "text", "text": "Run: "},
+                        {"kind": "command", "text": "modpack project list"},
+                    ],
+                },
+            ],
+        }
+    )
+
+
+def _aligned_text_report():
+    return _description(
+        {
+            "kind": "view",
+            "children": [
+                {"kind": "text", "text": "界", "alignment": "right"},
+                {**_line("L界R"), "alignment": "center"},
+                _line("a" * 74 + "   " + "next"),
+                _line("z" * 79 + "界"),
+                _line("z" * 79 + "e\u0301!")
+            ],
+        }
+    )
+
+
+def _invalid_text_reports():
+    components = [
+        ("RGB syntax", _colored_text("Invalid RGB", "literal", value="#00GG00"), False),
+        ("multiline Command", {"kind": "command", "text": "first line\nsecond line"}, False),
+        (
+            "missing token",
+            _colored_text("Unknown token", "token", name="r3cli-test.missing.foreground"),
+            True,
+        ),
+    ]
+    return [
+        (
+            case,
+            _description(
+                {"kind": "view", "children": [_line("This content must not be written"), component]}
+            ),
+            valid_in_schema,
+        )
+        for case, component, valid_in_schema in components
+    ]
+
 
 class RunningSession:
     """A session client that demands each reply before it sends its next request."""
@@ -412,6 +488,63 @@ class PresentationVerticalSlice(unittest.TestCase):
             session.send("show", inputs=[recovered])
             session.send("close-session")
             self.assertEqual("Still available", session.expect_exit().strip("\r\n"))
+
+    def test_text_replay_preserves_message_markers_with_plain_redirected_output(self):
+        with RunningSession(self) as session:
+            session.send("open", output="stderr")
+            session.send("show", inputs=[_message_report()])
+            session.send("close-session")
+            stderr = session.expect_exit()
+
+        self.assertNotIn("\x1b", stderr)
+        self.assertEqual(
+            [
+                "• Using the project",
+                "✓ Configuration saved",
+                "! Optional metadata is missing",
+                "× Could not complete",
+                "→ Checking metadata",
+                "Outside a message",
+                "Run: modpack project list",
+            ],
+            stderr.strip("\r\n").splitlines(),
+        )
+
+    def test_text_replay_wraps_unicode_and_applies_alignment_by_cells(self):
+        with RunningSession(self) as session:
+            session.send("open", output="stderr")
+            session.send("show", inputs=[_aligned_text_report()])
+            session.send("close-session")
+            stderr = session.expect_exit()
+
+        lines = stderr.strip("\r\n").splitlines()
+        self.assertEqual(
+            [
+                " " * 78 + "界",
+                " " * 38 + "L界R",
+                "a" * 74,
+                "  next",
+                "z" * 79,
+                "界",
+                "z" * 79 + "e\u0301",
+                "!",
+            ],
+            lines,
+        )
+
+    def test_text_replay_rejects_invalid_input_without_partial_output(self):
+        with RunningSession(self) as session:
+            session.send("open", output="stderr")
+            for case, invalid, valid_in_schema in _invalid_text_reports():
+                with self.subTest(case=case):
+                    session.send(
+                        "show", inputs=[invalid], success=False, validate_request=valid_in_schema
+                    )
+            recovered = _description(_line("Still available"))
+            session.send("show", inputs=[recovered])
+            session.send("close-session")
+            self.assertEqual("Still available", session.expect_exit().strip("\r\n"))
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

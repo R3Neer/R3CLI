@@ -88,7 +88,7 @@ internal sealed class ProtocolSession(TextReader input, TextWriter output)
         {
             case "show":
                 var components = ReadInputs(request);
-                var view = Output.Show((IEnumerable<IComponent>)components);
+                var view = Present(() => Output.Show((IEnumerable<IComponent>)components));
                 string newId = FormattableString.Invariant($"v{++_nextHandle}");
                 _handles.Add(newId, new MountedHandle(view));
                 Reply(id, operation, newId);
@@ -99,7 +99,8 @@ internal sealed class ProtocolSession(TextReader input, TextWriter output)
                     throw new RequestError("View.Removed", "The view was removed.", "/handle");
                 if (mounted.Closed)
                     throw new RequestError("View.Closed", "The view is closed.", "/handle");
-                Output.Update(mounted.View, (IEnumerable<IComponent>)ReadInputs(request));
+                var replacements = ReadInputs(request);
+                Present(() => Output.Update(mounted.View, (IEnumerable<IComponent>)replacements));
                 Reply(id, operation, handleId);
                 break;
             case "close":
@@ -143,6 +144,18 @@ internal sealed class ProtocolSession(TextReader input, TextWriter output)
         }
         if (remaining.Count != 0)
             throw new RequestError("Protocol.InvalidRequest", "A required request field is missing.", $"/{remaining.First()}");
+    }
+
+    private static ViewHandle Present(Func<ViewHandle> present)
+    {
+        try
+        {
+            return present();
+        }
+        catch (ArgumentException error)
+        {
+            throw new RequestError("Input.Invalid", error.Message, "/inputs");
+        }
     }
 
     private static IComponent[] ReadInputs(JsonElement request)

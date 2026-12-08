@@ -74,7 +74,7 @@ internal static class StaticLineLayout
     internal static int Cells(string text) => new Segment(text, Style.Plain).CellCount();
 
     internal static IEnumerable<Segment[]> Wrap(
-        List<Glyph> logical, string alignment, int continuationIndent = 0)
+        List<Glyph> logical, string alignment, int continuationIndent = 0, int initialIndent = 0)
     {
         if (logical.Count == 0)
         {
@@ -84,7 +84,7 @@ internal static class StaticLineLayout
 
         int lastContent = logical.FindLastIndex(glyph => glyph.Text != " ");
         int start = 0;
-        int indentation = 0;
+        int indentation = initialIndent;
         while (start < logical.Count)
         {
             if (indentation + logical[start].Cells > ReferenceWidth)
