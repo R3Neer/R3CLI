@@ -56,6 +56,15 @@ public sealed class Text : TextBase, IMessageBody
 
     protected override string Kind => "text";
 
+    public static IMessageBody Bind<T>(State<T> source) =>
+        new BoundMessageBody<T>(source, value => new Text(value));
+
+    public static IMessageBody Bind<T>(State<T> source, Func<T, string> format)
+    {
+        ArgumentNullException.ThrowIfNull(format);
+        return new BoundMessageBody<T>(source, value => new Text(format(value)));
+    }
+
     public Text With(Alignment alignment) => new(this, alignment);
     public static implicit operator Text(string value) => new(value);
 }
@@ -67,6 +76,15 @@ public sealed class Subtext : TextBase, IMessageBody
     private Subtext(Subtext captured, Alignment alignment) : base(captured, alignment) { }
 
     protected override string Kind => "subtext";
+
+    public static IMessageBody Bind<T>(State<T> source) =>
+        new BoundMessageBody<T>(source, value => new Subtext(value));
+
+    public static IMessageBody Bind<T>(State<T> source, Func<T, string> format)
+    {
+        ArgumentNullException.ThrowIfNull(format);
+        return new BoundMessageBody<T>(source, value => new Subtext(format(value)));
+    }
 
     public Subtext With(Alignment alignment) => new(this, alignment);
 }
@@ -94,9 +112,22 @@ public sealed class ColoredText : TextBase, IMessageBody
 
     public static ColoredText FromToken(object? value, string token)
     {
-        ArgumentException.ThrowIfNullOrEmpty(token);
-        TextValidation.RequireUnicode(token);
+        ValidateToken(token);
         return new ColoredText(value, colour: null, token);
+    }
+
+    public static IMessageBody Bind<T>(State<T> source, string? colour = null, Func<T, string>? format = null)
+    {
+        colour = ValidateColour(colour);
+        return new BoundMessageBody<T>(source, value =>
+            new ColoredText(format is null ? value : format(value), colour, token: null));
+    }
+
+    public static IMessageBody BindFromToken<T>(State<T> source, string token, Func<T, string>? format = null)
+    {
+        ValidateToken(token);
+        return new BoundMessageBody<T>(source, value =>
+            new ColoredText(format is null ? value : format(value), colour: null, token));
     }
 
     public ColoredText With(Alignment alignment) => new(this, alignment);
@@ -115,6 +146,12 @@ public sealed class ColoredText : TextBase, IMessageBody
         var fields = System.Collections.Immutable.ImmutableDictionary<string, PortableValue>.Empty
             .Add("mode", new PortableValue.Text(mode));
         return new PortableValue.Record(key is null ? fields : fields.Add(key, new PortableValue.Text(value!)));
+    }
+
+    private static void ValidateToken(string token)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(token);
+        TextValidation.RequireUnicode(token);
     }
 
     private static string? ValidateColour(string? colour)

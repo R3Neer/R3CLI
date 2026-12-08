@@ -48,13 +48,24 @@ public sealed class Field : IComponent
 {
     public Field(string label, object? value, TabLeader? separator = null)
     {
-        ArgumentNullException.ThrowIfNull(label);
-        ContentCapture.RequireSingleLine(label, nameof(label));
+        ValidateLabel(label);
         Value = value is ISemanticValue semantic ? CaptureSemanticText(semantic) : ContentCapture.Text(value);
         ContentCapture.RequireSingleLine(Value, nameof(value));
         Label = label;
         OriginalValue = value;
         Separator = separator;
+    }
+
+    public static IComponent Bind<T>(string label, State<T> source, TabLeader? separator = null)
+    {
+        ValidateLabel(label);
+        return new BoundComponent<T, IComponent>(source, value => new Field(label, value, separator));
+    }
+
+    private static void ValidateLabel(string label)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        ContentCapture.RequireSingleLine(label, nameof(label));
     }
 
     public string Label { get; }
@@ -164,6 +175,9 @@ public sealed class View : IComponent
 
     public View(params IEnumerable<ComponentInput> content) => _initialContent = ContentCapture.Blocks(content);
     public View(IEnumerable<IComponent> content) => _initialContent = ContentCapture.Blocks(content);
+
+    public static View Bind<T>(State<T> source, Func<T, IComponent> build) =>
+        new(new BoundComponent<T, IComponent>(source, build));
 
     public IReadOnlyList<IComponent> InitialContent => _initialContent;
     public ViewHandle Handle { get; } = new();

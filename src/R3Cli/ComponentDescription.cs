@@ -26,8 +26,12 @@ internal static class Description
     internal static ComponentDescription Create(string kind, params (string Key, PortableValue Value)[] fields) =>
         new(kind, new(fields.ToImmutableDictionary(field => field.Key, field => field.Value, StringComparer.Ordinal)));
 
-    internal static PortableValue.Record AsRecord(ComponentDescription component) =>
-        new(component.Fields.Fields.Add("kind", new PortableValue.Text(component.Kind)));
+    internal static PortableValue.Record AsRecord(ComponentDescription component)
+    {
+        var record = new PortableValue.Record(component.Fields.Fields.Add("kind", new PortableValue.Text(component.Kind)));
+        BoundDescriptions.Copy(component.Fields, record);
+        return record;
+    }
 
     internal static string ToJson(ComponentDescription component) =>
         Json(writer =>

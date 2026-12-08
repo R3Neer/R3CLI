@@ -44,7 +44,12 @@ public static class Output
     public static void Remove(this ViewHandle view) => OwnerOf(view).Remove(view);
 
     public static ViewHandle Show(this IComponent component) => Show(Enumerable.Repeat(component, 1));
-    public static string ToJson(this IComponent component) => component.ToDescription().ToJson();
+    public static string ToJson(this IComponent component)
+    {
+        ArgumentNullException.ThrowIfNull(component);
+        var description = component.ToDescription();
+        return BoundDescriptions.RefreshStale(description).ToJson();
+    }
     public static string ToJson(this ComponentDescription description) => Description.ToJson(description);
 
     private static OutputSession OwnerOf(ViewHandle view)
@@ -106,6 +111,9 @@ internal sealed class OutputSession(
         ? new TerminalRepaint(selected) : null;
     private readonly List<ViewHandle> _regionRoots = [];
     private readonly TimedPresentation _timed = new(TimeProvider.System);
+    private readonly Dictionary<(ViewHandle Owner, IBoundComponent Binding), IDisposable> _subscriptions = [];
+    private readonly HashSet<ViewHandle> _pendingBindings = new(ReferenceEqualityComparer.Instance);
+    private bool _bindingWorkerQueued;
 
     private bool MotionEnabled => _repaint is not null && (configuration.Motion == "always"
         || configuration.Motion == "auto" && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")));
@@ -170,6 +178,7 @@ internal sealed class OutputSession(
                 using var change = prepare();
                 Present(change, isUpdate);
                 change.Commit();
+                ReconcileSubscriptions();
                 return change.Handle;
             }
             finally
@@ -290,6 +299,7 @@ internal sealed class OutputSession(
             CheckPlacementAllowed();
             Placements.Close(view);
             RescheduleAfterClose();
+            ReconcileSubscriptions();
         }
     }
 
@@ -318,6 +328,7 @@ internal sealed class OutputSession(
                         ForgetRegion();
                 }
                 change.Commit();
+                ReconcileSubscriptions();
             }
             finally
             {
@@ -334,11 +345,88 @@ internal sealed class OutputSession(
                 return;
             CheckPlacementAllowed();
             ForgetRegion();
+            foreach (var subscription in _subscriptions.Values)
+                subscription.Dispose();
+            _subscriptions.Clear();
+            _pendingBindings.Clear();
             _mounted?.Dispose();
             writer.Flush();
             if (ownsWriter)
                 writer.Dispose();
             _disposed = true;
+        }
+    }
+
+    private void ReconcileSubscriptions()
+    {
+        var active = Placements.ActiveBindings().ToHashSet();
+        foreach (var key in _subscriptions.Keys.Where(key => !active.Contains(key)).ToArray())
+        {
+            _subscriptions[key].Dispose();
+            _subscriptions.Remove(key);
+        }
+
+        foreach (var (owner, binding) in active)
+        {
+            var key = (owner, binding);
+            if (_subscriptions.ContainsKey(key))
+                continue;
+            var subscription = binding.Subscribe(() => Invalidate(owner));
+            _subscriptions.Add(key, subscription);
+            // Check the version after subscribing so an assignment during mounting is not lost.
+            if (!Placements.BindingIsCurrent(owner, binding))
+                Invalidate(owner);
+        }
+    }
+
+    private void Invalidate(ViewHandle owner)
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            _pendingBindings.Add(owner);
+            if (_bindingWorkerQueued)
+                return;
+            _bindingWorkerQueued = true;
+            ThreadPool.UnsafeQueueUserWorkItem(static (OutputSession session) => session.RefreshBindings(), this, preferLocal: false);
+        }
+    }
+
+    private void RefreshBindings()
+    {
+        lock (_gate)
+        {
+            _bindingWorkerQueued = false;
+            if (_disposed)
+                return;
+
+            var pending = _pendingBindings.ToArray();
+            _pendingBindings.Clear();
+            foreach (var owner in pending)
+            {
+                if (!_subscriptions.Keys.Any(key => ReferenceEquals(key.Owner, owner)))
+                    continue;
+
+                _changingPlacement = true;
+                try
+                {
+                    using var change = Placements.PrepareBoundRefresh(owner);
+                    if (change is null)
+                        continue;
+                    Present(change, isUpdate: true);
+                    change.Commit();
+                    ReconcileSubscriptions();
+                }
+                catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException)
+                {
+                    // The last committed snapshot survives presentation or destination failures.
+                }
+                finally
+                {
+                    _changingPlacement = false;
+                }
+            }
         }
     }
 
