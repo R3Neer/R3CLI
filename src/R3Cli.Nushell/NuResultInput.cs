@@ -84,10 +84,36 @@ internal static class NuResultInput
 
     private static JsonObject Envelope(JsonNode? data, JsonObject? schema)
     {
-        var document = new JsonObject { ["version"] = 1, ["data"] = data?.DeepClone() };
+        var document = new JsonObject { ["version"] = 1, ["data"] = Portable(data) };
         if (schema is not null)
             document["schema"] = schema.DeepClone();
         return document;
+    }
+
+    /// <summary>Identifies authored records that carry adapter state rather than portable application data.</summary>
+    internal static bool IsPresentationRecord(JsonObject record) =>
+        record.Any(field => field.Key is "_r3cliProjection" or "_r3cliStateId" or "_r3cliMount" or "_r3cliCells"
+            or "_r3cliField" or "_r3cliTreeNode" or "_r3cliHelpOriginal" or "_r3cliHelpAnchors" or "_r3cliOutputConfiguration");
+
+    private static JsonNode? Portable(JsonNode? value)
+    {
+        if (value is JsonArray list)
+            return new JsonArray([.. list.Select(Portable)]);
+        if (value is not JsonObject record)
+            return value?.DeepClone();
+        if (IsPresentationRecord(record))
+            throw new ArgumentException("Presentation records cannot be exported as structured data. Export their original data or use r3cli to-json.");
+
+        if (record.Count == 3 && record["_r3cliSemantic"]?.GetValue<bool>() == true &&
+            record["$type"] is JsonValue type && record.ContainsKey("value"))
+            return new JsonObject { ["$type"] = type.DeepClone(), ["value"] = Portable(record["value"]) };
+
+        var fields = new JsonObject();
+        foreach (var (name, field) in record)
+            fields.Add(name, Portable(field));
+        return fields.Count == 2 && fields.ContainsKey("$type") && fields.ContainsKey("value")
+            ? new JsonObject { ["$type"] = "record", ["value"] = fields }
+            : fields;
     }
 
     private static JsonObject CaptureTree(JsonObject node)

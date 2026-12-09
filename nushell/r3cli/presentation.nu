@@ -37,6 +37,28 @@ def parts [values: list<any>]: nothing -> list<record> {
     $values | each {|value| as-component $value }
 }
 
+# Capture session preferences in the caller's Nushell context.
+export def 'r3cli output-configuration' [
+    --path: string
+    --from-environment
+    --terminal-background: string
+]: nothing -> record {
+    if $path != null and $from_environment {
+        error make {msg: 'Choose a configuration path or --from-environment.'}
+    }
+    if $path != null and ($path | str trim | is-empty) {
+        error make {msg: 'A configuration path cannot be blank.'}
+    }
+    if $terminal_background != null and $terminal_background !~ '^#[0-9A-Fa-f]{6}$' {
+        error make {msg: 'A terminal background must be an RGB colour in #RRGGBB form.'}
+    }
+    let selected = if $from_environment { $env.R3CLI_CONFIG? } else { $path }
+    let absolute = if $selected != null and not ($selected | str trim | is-empty) {
+        $selected | path expand
+    }
+    {_r3cliOutputConfiguration: true, path: $absolute, terminalBackground: $terminal_background}
+}
+
 # Construct plain text from a display value.
 export def 'r3cli text' [value: any, --alignment: string]: nothing -> record {
     component text {text: (display-text $value), alignment: $alignment}
@@ -125,7 +147,14 @@ export def 'r3cli inline' [...items: any]: nothing -> record {
 }
 
 export def 'r3cli line' [...items: any, --alignment: string]: nothing -> record {
-    component line {items: (parts $items), alignment: $alignment}
+    let children = (parts $items)
+    if ($children | any {|item| not (is-inline $item) }) {
+        error make {msg: 'A line accepts inline components and strings.'}
+    }
+    if $alignment != null and $alignment not-in [left center right justify] {
+        error make {msg: 'Choose left, center, right or justify for line alignment.'}
+    }
+    component line {items: $children, alignment: $alignment}
 }
 
 export def 'r3cli view' [...children: any, --mount]: nothing -> record {
@@ -185,11 +214,20 @@ export def 'r3cli blank-line' []: nothing -> record {
     {kind: blank-line}
 }
 
+def check-pattern [symbol: any] {
+    if $symbol != null and ($symbol == '' or $symbol =~ '^\s|[\p{Cc}\p{Zl}\p{Zp}]') {
+        error make {msg: 'A symbol must be a nonempty printable pattern on one line.'}
+    }
+}
+
 export def 'r3cli separator' [symbol?: string]: nothing -> record {
+    check-pattern $symbol
     component separator {symbol: $symbol}
 }
 
 export def 'r3cli tab-leader' [width: int, symbol?: string]: nothing -> record {
+    check-pattern $symbol
+    if $width < 0 { error make {msg: 'A tab leader width cannot be negative.'} }
     component tab-leader {width: $width, symbol: $symbol}
 }
 
@@ -202,6 +240,7 @@ export def 'r3cli section' [title: string, ...children: any, --count: int]: noth
 }
 
 export def 'r3cli banner' [title: string, --symbol: string]: nothing -> record {
+    check-pattern $symbol
     component banner {title: $title, symbol: $symbol}
 }
 
@@ -292,7 +331,11 @@ export def 'r3cli table' [
                 let value = if $column.selector? != null {
                     do $column.selector $row
                 } else if $field != null {
-                    $row | get $field
+                    if $field in ($row_schema.optional? | default []) {
+                        $row | get -o $field
+                    } else {
+                        $row | get $field
+                    }
                 } else {
                     $row | get $column.index
                 }
@@ -381,6 +424,7 @@ export def 'r3cli spinner' [
 }
 
 export def 'r3cli progress-bar' [completed: int, total: int]: nothing -> record {
+    r3cli task-progress $completed $total | ignore
     {kind: progress-bar, completed: $completed, total: $total}
 }
 
@@ -427,6 +471,9 @@ export def 'r3cli progress-display' [
     if $counts.total? == null or $counts.completed? == null {
         error make {msg: 'Determinate progress needs completed and total counts.'}
     }
+    if $counts.completed < 0 or $counts.total < $counts.completed {
+        error make {msg: 'Progress requires nonnegative counts and a completed count within the total.'}
+    }
     component progress-display {
         title: $title, progress: $counts, state: $state, detail: $detail, spinner: $spinner, diagnostic: $diagnostic
     }
@@ -462,10 +509,19 @@ export def 'r3cli alternatives' [...items: any]: nothing -> record {
 }
 
 export def 'r3cli help-section' [id: string, title: string, ...children: any, --count: int]: nothing -> record {
+    if ($id | str trim | is-empty) or $id =~ '[\r\n\x{0085}\p{Zl}\p{Zp}]' or ($count != null and $count < 0) {
+        error make {msg: 'A help section needs a nonblank single-line identifier and a nonnegative count.'}
+    }
     component help-section {id: $id, title: $title, count: $count, children: (parts $children)}
 }
 
 export def 'r3cli help' [...sections: record, --description: string]: nothing -> record {
+    if ($sections | any {|section| $section.kind? != 'help-section' }) {
+        error make {msg: 'A help page accepts only help sections.'}
+    }
+    if ($sections | get -o id | default [] | uniq | length) != ($sections | length) {
+        error make {msg: 'Help sections must have unique identifiers.'}
+    }
     component help {sections: $sections, description: $description}
 }
 
@@ -475,22 +531,27 @@ const HELP_TITLES = {
 }
 
 export def 'r3cli help-select-sections' [help: record, ...ids: string]: nothing -> record {
-    if ($ids | is-empty) { return $help }
-    let available = ($help.sections | each {|section| $section.id})
+    let original = ($help._r3cliHelpOriginal? | default $help)
+    if ($ids | is-empty) { return $original }
+    let available = ($original.sections | each {|section| $section.id})
     let unknown = ($ids | where {|id| $id not-in $available })
     if not ($unknown | is-empty) {
         error make {msg: $"Unknown help section '($unknown | first)'. Available: ($available | str join ', ')."}
     }
-    $help | reject -o description _r3cliHelpAnchors
-    | update sections ($help.sections | where {|section| $section.id in $ids })
+    $original | reject -o description _r3cliHelpAnchors
+    | update sections ($original.sections | where {|section| $section.id in $ids })
+    | insert _r3cliHelpOriginal $original
 }
 
 export def 'r3cli help-configure' [help: record, configure: closure]: nothing -> record {
-    let configured = (do $configure $help)
+    let original = ($help._r3cliHelpOriginal? | default $help)
+    let configured = (do $configure $original)
     if not (is-record $configured) or $configured.kind? != 'help' {
         error make {msg: 'A help configuration must return an R3CLI help page.'}
     }
-    $configured | reject -o _r3cliHelpAnchors
+    let page = ($configured | reject -o _r3cliHelpAnchors)
+    if $help._r3cliHelpOriginal? == null { return $page }
+    r3cli help-select-sections $page ...($help.sections | get id)
 }
 
 def help-section-rank [id: string]: nothing -> int {
@@ -561,5 +622,5 @@ export def 'r3cli semantic-value' [type: string, value: any]: nothing -> record 
         }
         _ => (display-text $value)
     }
-    {'$type': $type, value: $wire}
+    {'$type': $type, value: $wire, _r3cliSemantic: true}
 }

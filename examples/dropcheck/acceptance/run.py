@@ -271,12 +271,7 @@ class Acceptance(unittest.TestCase):
             self.assertIn("Field report", redirected.stdout)
             self.assertNotIn("\x1b", redirected.stdout)
 
-    def require_configuration_api(self):
-        if self.language not in {"csharp", "python", "powershell"}:
-            self.skipTest("This adapter does not provide the configuration convenience API")
-
     def test_environment_configuration_uses_defaults_when_blank(self):
-        self.require_configuration_api()
         manifest = self.fixtures / "valid" / "manifest.json"
         baseline = self.invoke("inspect", manifest)
         self.assertIn("Field report", baseline.stderr)
@@ -289,7 +284,6 @@ class Acceptance(unittest.TestCase):
                 self.assertEqual(baseline.stderr, result.stderr)
 
     def test_environment_configuration_loads_absolute_and_relative_paths(self):
-        self.require_configuration_api()
         manifest = self.fixtures / "valid" / "manifest.json"
         directory = self.scratch / "configuration files"
         directory.mkdir()
@@ -308,7 +302,6 @@ class Acceptance(unittest.TestCase):
                 self.assertFalse(result.stderr.startswith("\n"))
 
     def test_environment_configuration_reports_invalid_or_unreadable_files(self):
-        self.require_configuration_api()
         manifest = self.fixtures / "valid" / "manifest.json"
         invalid = self.scratch / "invalid-config.toml"
         invalid.write_text('[output]\ncolour = "unknown"\n', encoding="utf-8")
@@ -327,7 +320,6 @@ class Acceptance(unittest.TestCase):
                 self.assertNotIn("Field report", result.stderr)
 
     def test_environment_configuration_does_not_affect_machine_output(self):
-        self.require_configuration_api()
         manifest = self.fixtures / "valid" / "manifest.json"
         invalid = self.scratch / "unused-config.toml"
         invalid.write_text('[output]\ncolour = "unknown"\n', encoding="utf-8")

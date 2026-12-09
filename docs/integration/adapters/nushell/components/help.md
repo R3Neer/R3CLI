@@ -29,7 +29,7 @@ r3cli alternatives [...items: any] -> record
 
 ## Rules
 
-Supply a stable section ID and a visible heading. A usage name is bare, for example `profile`, and its component adds `--` or angle brackets. Optional and Repeated wrap a piece, while Alternatives and Syntax Sequence combine pieces. Use `help-configure` to customize an authored page with a closure that receives and returns the page. `help-add-content` appends to a section by ID, materializing a standard section if needed. `help-add-section` appends a new section or places it after the named section. `help-select-sections` takes IDs, retains their order in the page and suppresses the introduction when selecting specific sections. The Command System design covers generating help from command definitions and routing help options.
+Supply a stable section ID and a visible heading. A usage name is bare, for example `profile`, and its component adds `--` or angle brackets. Optional and Repeated wrap a piece, while Alternatives and Syntax Sequence combine pieces. Use `help-configure` to customize an authored page with a closure that receives and returns the page. `help-add-content` appends to a section by ID, materializing a standard section if needed. `help-add-section` appends a new section or places it after the named section. `help-select-sections` takes IDs, keeps their order in the page and suppresses the introduction for a partial selection. Selecting again uses the full page as the source. Call it without IDs to restore the full page. Use `help-configure` on a selection to modify the full page and preserve that selection. The Command System design covers generating help from command definitions and routing help options.
 
 ## Example
 

@@ -128,7 +128,8 @@ internal static class NuValues
         return PortableTag("binary", JsonValue.Create(Convert.ToBase64String(bytes)));
     }
 
-    private static JsonObject PortableTag(string type, JsonNode value) => new() { ["$type"] = type, ["value"] = value };
+    private static JsonObject PortableTag(string type, JsonNode? value) =>
+        new() { ["$type"] = type, ["value"] = value, ["_r3cliSemantic"] = true };
 
     private sealed class Writer(JsonObject span, bool semanticTags, bool preserveTypes)
     {
@@ -138,7 +139,8 @@ internal static class NuValues
             JsonArray list => Tagged("List", new JsonArray([.. list.Select(item => (JsonNode?)Write(item))]), "vals"),
             JsonObject record when semanticTags && record.Count == 2 && record.ContainsKey("value")
                 && record["$type"] is JsonValue type && type.TryGetValue<string>(out string? name) =>
-                preserveTypes && name != "record" ? WriteRecord(record) : WriteSemantic(name, record["value"]),
+                preserveTypes && name != "record" ? WriteRecord(PortableTag(name, record["value"]?.DeepClone()))
+                    : WriteSemantic(name, record["value"]),
             JsonObject record => WriteRecord(record),
             JsonValue value => value.GetValueKind() switch
             {

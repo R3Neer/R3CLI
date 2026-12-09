@@ -24,10 +24,20 @@ internal sealed class NuBindings
     internal JsonElement Get(string state) => _values.TryGetValue(state, out var value) ? value
         : throw new BridgeRequestException("State.Unknown", "Expected a state created in this Nushell plugin.");
 
-    /// <summary>Publishes a new state only after all active projections and their bridge update succeed.</summary>
+    /// <summary>Releases a state that has no active projections.</summary>
+    internal void Release(string state)
+    {
+        if (_attached.Values.Any(projection => projection.State == state))
+            throw new BridgeRequestException("State.Active", "Close or remove bound views before releasing their state.");
+        if (!_values.Remove(state))
+            throw new BridgeRequestException("State.Unknown", "Expected a state created in this Nushell plugin.");
+    }
+
+    /// <summary>Stores an assignment, then publishes one batch for its active projections.</summary>
     internal void Set(string state, JsonElement value, BridgeSession? session, EvaluateProjection evaluate)
     {
         Get(state);
+        _values[state] = value.Clone();
         if (session is { IsOpen: true })
         {
             var updates = new JsonArray();
@@ -44,7 +54,6 @@ internal sealed class NuBindings
             if (updates.Count > 0)
                 Apply(session.Request("bind-update", new JsonObject { ["updates"] = updates }));
         }
-        _values[state] = value.Clone();
     }
 
     /// <summary>Renders a binding occurrence and registers its placement for a live operation.</summary>
@@ -60,7 +69,9 @@ internal sealed class NuBindings
             string key = Guid.NewGuid().ToString("N");
             placement.Projections.Add(new JsonObject
             {
-                ["key"] = key, ["kind"] = projection.Kind, ["path"] = NuPresentationInput.PathArray(path)
+                ["key"] = key,
+                ["kind"] = projection.Kind,
+                ["path"] = NuPresentationInput.PathArray(path)
             });
             placement.Pending.Add(key, projection);
         }

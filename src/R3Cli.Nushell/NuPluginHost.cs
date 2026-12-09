@@ -162,7 +162,7 @@ internal sealed class NuPluginHost(TextReader input, TextWriter output, NuComman
 
     private void Execute(Invocation invocation, JsonElement? value)
     {
-        if (_evaluatingProjection)
+        if (_evaluatingProjection && invocation.Name != "r3cli get-state")
         {
             ReplyError(invocation.Id, "Binding.Reentrant", "A state projection cannot call the R3CLI plugin.", invocation.Span);
             return;
@@ -203,14 +203,17 @@ internal sealed class NuPluginHost(TextReader input, TextWriter output, NuComman
             {
                 EngineCall = new
                 {
-                    context, id,
+                    context,
+                    id,
                     call = new
                     {
                         EvalClosure = new
                         {
                             closure = new { item = closure["val"], span = closure["span"] },
-                            positional = new[] { state }, input = "Empty",
-                            redirect_stdout = true, redirect_stderr = false
+                            positional = new[] { state },
+                            input = "Empty",
+                            redirect_stdout = true,
+                            redirect_stderr = false
                         }
                     }
                 }

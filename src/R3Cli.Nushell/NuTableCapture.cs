@@ -37,7 +37,10 @@ internal static class NuTableCapture
                 if (cell is not JsonObject entry || !entry.ContainsKey("value"))
                     throw new ArgumentException("A captured table cell requires a source value.");
                 string? field = entry["field"]?.GetValue<string>();
-                return field is not null && typed is not null ? typed[field] : NuResultInput.Decode(entry["value"]);
+                if (field is not null && typed is not null)
+                    return typed.GetValueOrDefault(field);
+                return entry["value"] is JsonObject record && NuResultInput.IsPresentationRecord(record)
+                    ? null : NuResultInput.Decode(entry["value"]);
             }));
         });
 

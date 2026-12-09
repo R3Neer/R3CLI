@@ -93,7 +93,7 @@ internal static class NuPresentationInput
         }
         var resolved = new JsonObject();
         foreach (var (name, child) in record)
-            if (name is not ("_r3cliHelpAnchors" or "_r3cliMount"))
+            if (name is not ("_r3cliHelpAnchors" or "_r3cliHelpOriginal" or "_r3cliMount"))
                 resolved.Add(name, Resolve(child, [.. path, name], hints, placement, inputIndex));
         return resolved;
     }

@@ -14,10 +14,10 @@ internal sealed class BridgeSession : IDisposable
     private long _nextId;
     private bool _disposed;
 
-    /// <summary>Starts a v2 session with the selected inherited human output channel.</summary>
-    internal BridgeSession(string destination)
+    /// <summary>Starts a v2 session with the selected output and presentation preferences.</summary>
+    internal BridgeSession(JsonObject settings)
     {
-        Destination = destination;
+        Destination = settings["output"]!["kind"]!.GetValue<string>();
         var start = CreateStartInfo("--session-v2", captureOutput: false);
 
         try
@@ -32,9 +32,6 @@ internal sealed class BridgeSession : IDisposable
 
         try
         {
-            var settings = new JsonObject { ["output"] = new JsonObject { ["kind"] = destination } };
-            if (Environment.GetEnvironmentVariable("R3CLI_CONFIG") is { } configuration && !string.IsNullOrWhiteSpace(configuration))
-                settings["config"] = new JsonObject { ["path"] = Path.GetFullPath(configuration) };
             Request("open", settings);
         }
         catch

@@ -354,21 +354,81 @@ if $current.bytes != 4kib { error make {msg: 'Native filesize was lost from stat
 let snapshot = ($field | r3cli to-json | from json)
 if $snapshot.component.text != '4 KiB' { error make {msg: 'Export did not capture the current state.'} }
 let rejected = (try { r3cli set-state $state {count: 7, bytes: 8kib}; false } catch { true })
-if (not $rejected) or ((r3cli get-state $state).count != 2) {
-    error make {msg: 'A rejected projection must leave state unchanged.'}
+if (not $rejected) or ((r3cli get-state $state).count != 7) {
+    error make {msg: 'An unsuccessful projection keeps the assigned state.'}
 }
 r3cli close (r3cli mounted-view $nested)
 r3cli set-state $state {count: 7, bytes: 8kib}
 r3cli update $parent $text $nested | ignore
 r3cli close $parent
 r3cli set-state $state {count: 9, bytes: 16kib}
-let task = (r3cli progress-display Copy 1 4 --unit files | r3cli show --task)
+r3cli release-state $state
+let task = (r3cli progress-display Copy 1 4 --unit files | r3cli show)
 r3cli finish-task $task failed --progress (r3cli task-progress 4 4 --unit files) --diagnostic (r3cli diagnostic error Copy.Missing 'File missing.')
 let frozen = (try { r3cli finish-task $task succeeded; false } catch { true })
 if not $frozen { error make {msg: 'A finished task must reject another outcome.'} }
 let cancelled = (r3cli show --task (r3cli activity-display CancelTest))
 r3cli finish-task $cancelled cancelled
 print 'bindings and tasks completed'
+"""
+
+
+NUSHELL_PARITY = r"""
+plugin use r3cli
+
+def rejected [build: closure] {
+    try { do $build | ignore; false } catch { true }
+}
+def require [ok: bool, message: string] {
+    if not $ok { error make {msg: $message} }
+}
+
+let page = (r3cli help
+    (r3cli help-section usage Usage initial)
+    (r3cli help-section options Options '--sample')
+    --description Intro)
+let usage = (r3cli help-select-sections $page usage)
+let restored = (r3cli help-select-sections $usage | r3cli to-json | from json | get component)
+require ($restored.description == Intro and ($restored.sections | get id) == [usage options]) 'Help restoration lost the original page'
+let edited = (r3cli help-configure $usage {|p| r3cli help-add-content $p options '--added'})
+let selected = (r3cli help-select-sections $edited options | r3cli to-json | from json)
+require ($selected.component.sections.0.children.1.text == '--added') 'Help configuration lost an unselected section'
+
+require (rejected {|| r3cli line (r3cli blank-line)}) 'Line accepted a block'
+require (rejected {|| r3cli separator "a\nb"}) 'Separator accepted a multiline pattern'
+require (rejected {|| r3cli progress-bar 3 2}) 'Progress bar accepted impossible counts'
+require (rejected {|| r3cli help (r3cli help-section usage Usage) (r3cli help-section usage Duplicate)}) 'Help accepted a duplicate ID'
+
+let rows = [{name: demo}]
+let schema = {fields: {name: {type: string}, size: {type: bytesize}}, optional: [size]}
+let table = ($rows | r3cli table [(r3cli column Size --field size)] --row-schema $schema)
+$table | r3cli to-json | ignore
+let original = ($table | r3cli to-json-table-result | r3cli from-json-result)
+require ($original == $rows) 'Optional table cell changed the original row'
+
+let literal = {'$type': category, value: example}
+let payload = ({literal: $literal, size: 2kib} | r3cli to-json-result)
+let recovered = ($payload | r3cli from-json-result --preserve-types)
+let again = ($recovered | r3cli to-json-result | r3cli from-json-result)
+require ($again.literal == $literal and $again.size == 2kib) 'Nested literal or typed value failed round trip'
+let state = (r3cli state 2)
+let other = (r3cli state 3)
+let live = (r3cli bound-text $state {|value| $value + (r3cli get-state $other) })
+let liveTable = (r3cli table [Value] [[$live]])
+require (rejected {|| $liveTable | r3cli to-json-table-result}) 'A structured result leaked a live binding'
+require (($liveTable | r3cli to-json | from json).component.rows.0.0.text == '5') 'A projection could not read another state'
+
+let file = ($env.R3CLI_TEST_REGISTRY | path dirname | path join 'captured report.txt')
+r3cli start-session --output-file $file --configuration (r3cli output-configuration --terminal-background '#000000')
+let handle = ('Captured output' | r3cli show)
+require (rejected {|| r3cli release-state $state; r3cli get-state $state}) 'State was not released'
+r3cli release-state $other
+r3cli stop-session
+require ((open --raw $file | str contains 'Captured output')) 'File output did not close and flush'
+r3cli start-session --configuration (r3cli output-configuration)
+require (rejected {|| 'Invalid update' | r3cli update $handle}) 'A stale handle was accepted after restart'
+r3cli stop-session
+print 'Nushell parity checks passed'
 """
 
 
@@ -479,6 +539,11 @@ class NushellPresentationAdapter(unittest.TestCase):
         self.assertNotEqual(plugin, bridge)
         self.wait_for_exit(plugin, bridge)
         return report
+
+    def test_nushell_configuration_and_parity(self):
+        stdout, stderr = self.run_presentation_driver(NUSHELL_PARITY, with_module=True)
+        self.assertIn("Nushell parity checks passed", stdout)
+        self.assertEqual("", stderr)
 
     def test_nushell_bindings_and_task_completion(self):
         stdout, stderr = self.run_presentation_driver(NUSHELL_BINDINGS_AND_TASKS, with_module=True)

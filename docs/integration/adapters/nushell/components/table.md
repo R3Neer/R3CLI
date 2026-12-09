@@ -19,7 +19,7 @@ r3cli column <header: string> (--field <string> | --index <int> | --selector <cl
 
 ## Rules
 
-Pass rows as the second positional argument or through the pipeline. Columns can be inferred from the first record row. A string column selects a same-named record field or its positional list index. Explicit Column records let you rename headers, choose a field, index or selector, and set alignment. A selector receives the row. A presentation closure receives the selected value and returns inline content or a string. Both run once per cell during table construction. Supply at least one row. The renderer uses the selected values for automatic alignment and lays out the header separator.
+Pass rows as the second positional argument or through the pipeline. Columns can be inferred from the first record row. A string column selects a same-named record field or its positional list index. Explicit Column records let you rename headers, choose a field, index or selector, and set alignment. A selector receives the row. A presentation closure receives the selected value and returns inline content or a string. Both run once per cell during table construction. Supply at least one row. If the row schema marks a selected field optional and it is absent, its cell displays the null value and the original row keeps the field absent. The renderer uses the selected values for automatic alignment and lays out the header separator.
 
 ## Structured data
 

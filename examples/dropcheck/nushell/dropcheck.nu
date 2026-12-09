@@ -69,6 +69,12 @@ def help-command [rest: list<string>] {
 }
 
 def run-operation [options: record] {
+    if $options.format == human {
+        try { start-report } catch {|err|
+            show-problem Dropcheck.InvalidArguments 'Could not load presentation configuration.' --details $err.msg
+            exit 2
+        }
+    }
     let stages = if $options.command == verify and $options.format == human { begin-verification $options.compact }
     let parsed = (try {
         {manifest: (load-manifest $options.manifest), error: null}
@@ -77,6 +83,7 @@ def run-operation [options: record] {
     })
     if $parsed.error != null {
         if $stages != null { discard-verification $stages }
+        if $options.format == human { r3cli stop-session }
         show-problem Dropcheck.InvalidManifest $parsed.error
         exit 2
     }

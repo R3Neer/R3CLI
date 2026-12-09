@@ -30,6 +30,17 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
             case "r3cli set-state":
                 _bindings.Set(NuBindings.StateId(NuValues.Read(positional[0])), positional[1], _session, evaluate);
                 return null;
+            case "r3cli release-state":
+                _bindings.Release(NuBindings.StateId(OneInput(incoming, positional)));
+                return null;
+            case "r3cli start-session":
+                if (_session is { IsOpen: true })
+                    throw new BridgeRequestException("Session.AlreadyOpen", "Stop the current R3CLI session before starting another.");
+                OpenSession(named);
+                return null;
+            case "r3cli stop-session":
+                StopSession();
+                return null;
             case "r3cli show":
                 {
                     if (_session is not { IsOpen: true })
@@ -39,20 +50,19 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
                     }
                     var placement = new NuPlacement(_bindings, evaluate, MountedTask);
                     var fields = Placement(incoming, positional, skip: 0, placement);
-                    fields["rootKind"] = Named(named, "task").HasValue ? "task" : "view";
+                    var rendered = fields["inputs"]!.AsArray();
+                    string? kind = rendered.Count == 1
+                        ? (rendered[0]?["document"] ?? rendered[0])?["component"]?["kind"]?.GetValue<string>() : null;
+                    fields["rootKind"] = Named(named, "task").HasValue || kind is "activity-display" or "progress-display"
+                        ? "task" : "view";
                     string? output = ReadOutput(named);
-                    if (_session is null || !_session.IsOpen)
-                    {
-                        _session?.Dispose();
-                        _session = null;
-                        _session = new BridgeSession(output ?? "stderr");
-                    }
-                    else if (output is not null && output != _session.Destination)
+                    var session = _session is { IsOpen: true } active ? active : OpenSession(named);
+                    if (output is not null && output != session.Destination)
                         throw new BridgeRequestException("Output.AlreadySelected", "The R3CLI session already uses a different output channel.");
-                    var response = _session.Request("show", fields);
+                    var response = session.Request("show", fields);
                     RememberMounts(response);
                     _bindings.Apply(response, placement);
-                    return NuValues.Write(Handle(response, _session), span);
+                    return NuValues.Write(Handle(response, session), span);
                 }
             case "r3cli update":
                 {
@@ -155,6 +165,38 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
         return null;
     }
 
+    private BridgeSession OpenSession(JsonElement named)
+    {
+        StopSession();
+        string? channel = ReadOutput(named);
+        var destination = new JsonObject { ["kind"] = channel ?? "stderr" };
+        if (Named(named, "output-file") is { } outputFile)
+        {
+            if (channel is not null)
+                throw new BridgeRequestException("Output.Invalid", "Choose either an output channel or an output file.");
+            destination = new JsonObject { ["kind"] = "file", ["path"] = AbsolutePath(NuValues.Read(outputFile)) };
+        }
+
+        var settings = new JsonObject { ["output"] = destination };
+        if (Named(named, "configuration") is { } option)
+        {
+            if (NuValues.Read(option) is not JsonObject record || record["_r3cliOutputConfiguration"]?.GetValue<bool>() != true)
+                throw new BridgeRequestException("Configuration.Invalid", "Expected preferences from r3cli output-configuration.");
+            var config = new JsonObject();
+            if (record["path"] is { } path)
+                config["path"] = AbsolutePath(path);
+            if (record["terminalBackground"] is { } background)
+                config["terminalBackground"] = background.DeepClone();
+            settings["config"] = config;
+        }
+
+        return _session = new BridgeSession(settings);
+    }
+
+    private static string AbsolutePath(JsonNode? value) =>
+        value?.GetValue<string>() is { } path && Path.IsPathFullyQualified(path) ? path
+            : throw new BridgeRequestException("Output.Invalid", "Expected an absolute path. Use path expand in Nushell.");
+
     private string? ReadOutput(JsonElement named)
     {
         foreach (var argument in named.EnumerateArray())
@@ -211,9 +253,13 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
         void Add(JsonNode? item) => items.Add(NuPresentationInput.Prepare(item, placement, items.Count));
     }
 
-    public void Dispose()
+    private void StopSession()
     {
         _session?.Dispose();
         _session = null;
+        _mounted.Clear();
+        _bindings.ClearPlacements();
     }
+
+    public void Dispose() => StopSession();
 }
