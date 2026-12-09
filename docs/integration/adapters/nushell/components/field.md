@@ -18,7 +18,7 @@ r3cli field <label: string> <value: any> [separator: record] -> record
 
 ## Rules
 
-The separator is a third positional argument. Reuse a TabLeader with the same target to align neighbouring values. Field captures display text. Use a Table or structured result to retain data for filtering.
+The separator is a third positional argument. Reuse a TabLeader with the same target to align neighbouring values. A native or tagged semantic value uses the shared Field formatting. The exported Field contains display text. Use a Table or structured result to retain data for filtering.
 
 ## Example
 
@@ -26,7 +26,7 @@ Load the plugin and import the factories as shown in the [[docs/integration/adap
 
 ```nu
 let leader = (r3cli tab-leader 14 '.')
-let view = (r3cli show (r3cli field 'Files' 42 $leader) (r3cli field 'Mode' 'Safe' $leader))
+let view = (r3cli show (r3cli field 'Size' 4kib $leader) (r3cli field 'Mode' 'Safe' $leader))
 r3cli close $view
 ```
 

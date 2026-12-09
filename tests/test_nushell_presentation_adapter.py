@@ -216,6 +216,88 @@ def _native_tree_fixture():
     }
 
 
+NUSHELL_CAPTURE = r"""
+plugin use r3cli
+
+let columns = [
+    (r3cli column Number --field number)
+    (r3cli column Label --selector {|row| $row.name } --presentation {|name|
+        r3cli inline $name (r3cli subtext ' (custom)')
+    })
+    (r3cli column Size --field size)
+]
+let source = [
+    {name: demo, number: 2, size: 2048, hidden: true}
+    {name: other, number: 100, size: 1024, hidden: false}
+]
+let table = (r3cli table $columns $source --row-schema {fields: {size: {type: bytesize}}})
+let nested = (r3cli section Inventory $table)
+let visual = ($nested | r3cli to-json | from json)
+if $visual.component.children.0.rows.0.1.kind != inline {
+    error make {msg: 'A custom inline cell lost its component identity.'}
+}
+let captured = ($table | r3cli to-json-table-result | r3cli from-json-result)
+if $captured.0.size != 2KiB or not $captured.0.hidden {
+    error make {msg: 'Table result lost the typed size or hidden field.'}
+}
+
+let direct = (r3cli table [Name] [[(r3cli subtext 'Direct cell')]])
+let direct_visual = ($direct | r3cli to-json | from json)
+if $direct_visual.component.rows.0.0.kind != subtext {
+    error make {msg: 'An authored cell was treated as a plain record.'}
+}
+$table | r3cli show | ignore
+(r3cli view $table) | r3cli show | ignore
+
+let original = {
+    name: root, size: 4KiB,
+    children: [{name: leaf, size: 2KiB, children: []} {name: other, size: 2KiB, children: []}]
+}
+let tree = (r3cli tree-from $original
+    --data {|entry| {name: $entry.name, size: $entry.size}}
+    --children {|entry| $entry.children}
+    --presentation {|entry| r3cli line 'Label: ' $entry.name})
+let tree_projection = ($tree | r3cli to-json-tree-result | r3cli from-json-result)
+if $tree_projection.children.0.data.name != leaf or $tree_projection.children.0.data.size != 2KiB {
+    error make {msg: 'Tree result did not retain original values and order.'}
+}
+let tree_visual = ($tree | r3cli to-json | from json)
+if ($tree_visual.component.root.children.0.line.items.1.text != leaf or
+    ('data' in ($tree_visual.component.root | columns))) {
+    error make {msg: 'Tree presentation did not keep its separate wire shape.'}
+}
+let field = (r3cli field Size 2048B | r3cli to-json | from json)
+let ratio = (r3cli field Ratio (r3cli semantic-value percentage 0.125) | r3cli to-json | from json)
+if $field.component.text != '2 KiB' or $ratio.component.text != '12.5 %' {
+    error make {msg: 'Expected core semantic formatting.'}
+}
+let schema = {type: record, fields: {size: {type: bytesize}}}
+let json = ({size: 2KiB, ratio: (r3cli semantic-value percentage 0.125)}
+    | r3cli to-json-result --schema $schema --schema-id 'urn:audit:size')
+let preserved = ($json | r3cli from-json-result --schemas {'urn:audit:size': $schema} --preserve-types)
+if ($preserved.size | get '$type') != bytesize or $preserved.ratio.value != '0.125' {
+    error make {msg: 'Preserving semantic types lost a logical tag.'}
+}
+let help = (r3cli help (r3cli help-section usage Usage initial) --description Page)
+let configured = (r3cli help-configure $help {|page|
+    let page = (r3cli help-add-content $page options '--sample')
+    let page = (r3cli help-add-section $page (r3cli help-section first First) --after usage)
+    r3cli help-add-section $page (r3cli help-section second Second) --after usage
+})
+let selected = (r3cli help-select-sections $configured second first options second | r3cli to-json | from json)
+if (($selected.component.sections | get id) != [first second options] or
+    ('description' in ($selected.component | columns))) {
+    error make {msg: 'Help selection must keep page order and suppress the introductory description.'}
+}
+let progress = (r3cli progress-display Copy --progress (r3cli task-progress 2 3 --unit files)
+    | r3cli to-json | from json)
+if $progress.component.progress.total != 3 or $progress.component.progress.unit != files {
+    error make {msg: 'The progress display did not reuse the progress value.'}
+}
+{adapter: nushell, capture: ok} | to json -r
+"""
+
+
 class NushellPresentationAdapter(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -338,6 +420,12 @@ class NushellPresentationAdapter(unittest.TestCase):
         self.assertNotIn("unselected smaller entry.jar", stderr)
         self.assertNotIn("application children field", stderr)
         self.assertNotIn("\x1b", stderr)
+
+    def test_nushell_authoring_retains_presentation_and_original_values(self):
+        stdout, stderr = self.run_presentation_driver(NUSHELL_CAPTURE, with_module=True)
+        self.assertEqual({"adapter": "nushell", "capture": "ok"}, json.loads(stdout))
+        self.assertEqual(2, sum(line.startswith("     2  ") for line in stderr.splitlines()), stderr)
+        self.assertIn("demo (custom)", stderr)
 
     def test_nushell_module_projects_tree_and_resolves_local_schemas(self):
         self.write_json_fixture("R3CLI_TEST_TREE", "native tree with spaces.json", _native_tree_fixture())

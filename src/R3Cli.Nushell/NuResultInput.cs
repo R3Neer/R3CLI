@@ -23,13 +23,96 @@ internal static class NuResultInput
             var result = StructuredResult.FromJson(json, identifier => ResolveSchema(registry, identifier));
             string normalized = new StructuredResult(result.Data).ToJson();
             var data = JsonNode.Parse(normalized, documentOptions: DocumentOptions)!["data"];
-            return NuValues.Write(data, span, semanticTags: true);
+            return NuValues.Write(data, span, semanticTags: true, preserveTypes: HasFlag(named, "preserve-types"));
         }
         catch (Exception error) when (error is JsonException or ArgumentException or FormatException or InvalidOperationException)
         {
             throw new BridgeRequestException("Result.Invalid", error.Message);
         }
     }
+
+    /// <summary>Encodes native values or captured component data through the core result codec.</summary>
+    internal static string Encode(string command, JsonNode? value, JsonElement named)
+    {
+        try
+        {
+            var schema = NamedValue(named, "schema") as JsonObject;
+            string? schemaId = NamedValue(named, "schema-id")?.GetValue<string>();
+            if (command == "r3cli to-json-table-result")
+            {
+                var table = value is JsonObject wrapper && wrapper["component"] is JsonObject component
+                    && component["kind"]?.GetValue<string>() == "table" ? component
+                    : throw new ArgumentException("Expected an R3CLI table.");
+                if (schema is null && TableRowSchema(table) is { } rowSchema)
+                    schema = new JsonObject { ["type"] = "sequence", ["items"] = rowSchema };
+                value = table["rows"];
+            }
+            else if (command == "r3cli to-json-tree-result")
+            {
+                var tree = value as JsonObject;
+                if (tree?["kind"]?.GetValue<string>() != "tree" || tree["root"] is not JsonObject root)
+                    throw new ArgumentException("Expected an R3CLI tree.");
+                value = CaptureTree(root);
+            }
+
+            return (Read(value, schema) with { SchemaId = schemaId }).ToJson();
+        }
+        catch (Exception error) when (error is JsonException or ArgumentException or FormatException or InvalidOperationException)
+        {
+            throw new BridgeRequestException("Result.Invalid", error.Message);
+        }
+    }
+
+    /// <summary>Decodes a native Nushell value after conversion to the portable wire representation.</summary>
+    internal static object? Decode(JsonNode? data, JsonObject? schema = null) =>
+        ResultJson.Decode(Envelope(data, schema).ToJsonString(SerializerOptions));
+
+    /// <summary>Gets the result schema corresponding to a table's optional named-row schema.</summary>
+    internal static JsonObject? TableRowSchema(JsonObject table)
+    {
+        if (table["rowSchema"] is null)
+            return null;
+        if (table["rowSchema"] is not JsonObject row || row.ContainsKey("type"))
+            throw new ArgumentException("Expected an inline table row schema with fields and optional names.");
+        var schema = (JsonObject)row.DeepClone();
+        schema.Add("type", "record");
+        return schema;
+    }
+
+    private static StructuredResult Read(JsonNode? data, JsonObject? schema) =>
+        StructuredResult.FromJson(Envelope(data, schema).ToJsonString(SerializerOptions));
+
+    private static JsonObject Envelope(JsonNode? data, JsonObject? schema)
+    {
+        var document = new JsonObject { ["version"] = 1, ["data"] = data?.DeepClone() };
+        if (schema is not null)
+            document["schema"] = schema.DeepClone();
+        return document;
+    }
+
+    private static JsonObject CaptureTree(JsonObject node)
+    {
+        if (node["children"] is not JsonArray children || node["line"] is not JsonObject ||
+            (node["data"] is not null && node["data"] is not JsonObject))
+            throw new ArgumentException("Expected a tree node with a line, named data and children.");
+        return new JsonObject
+        {
+            ["data"] = node["data"]?.DeepClone() ?? new JsonObject(),
+            ["children"] = new JsonArray([.. children.Select(child => CaptureTree(child as JsonObject
+                ?? throw new ArgumentException("Expected a tree node.")))])
+        };
+    }
+
+    private static JsonNode? NamedValue(JsonElement named, string name)
+    {
+        foreach (var argument in named.EnumerateArray())
+            if (argument[0].GetProperty("item").GetString() == name)
+                return NuValues.Read(argument[1]);
+        return null;
+    }
+
+    private static bool HasFlag(JsonElement named, string name) =>
+        named.EnumerateArray().Any(argument => argument[0].GetProperty("item").GetString() == name);
 
     private static JsonObject? ReadRegistry(JsonElement named)
     {

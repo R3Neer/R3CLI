@@ -1,5 +1,5 @@
 # Record-based constructors for the R3CLI presentation plugin.
-# Load the plugin before this module so nested Table normalization can resolve it.
+# The plugin resolves authored captures when a component is shown or exported.
 
 def is-record [value: any]: nothing -> bool {
     ($value | describe) | str starts-with 'record'
@@ -30,17 +30,7 @@ def as-component [value: any]: nothing -> record {
         error make {msg: 'Expected an R3CLI component or a string.'}
     }
 
-    match ($value.mode? | default '') {
-        'description' => $value.document.component
-        'construct' => ($value | r3cli to-json | from json | get component)
-        _ => {
-            if ($value.version? != null) {
-                $value.component
-            } else {
-                $value
-            }
-        }
-    }
+    $value
 }
 
 def parts [values: list<any>]: nothing -> list<record> {
@@ -118,6 +108,22 @@ export def 'r3cli colored-activity' [value: any]: nothing -> record {
     r3cli activity (r3cli colored-text $value)
 }
 
+def is-inline [value: any]: nothing -> bool {
+    if not (is-record $value) { return false }
+    ($value.kind? | default '') in [
+        text subtext colored-text command tab-leader spinner inline
+        option-name argument-name syntax-sequence optional repeated alternatives
+    ]
+}
+
+export def 'r3cli inline' [...items: any]: nothing -> record {
+    let children = (parts $items)
+    if ($children | any {|item| not (is-inline $item) }) {
+        error make {msg: 'Expected an inline component or a string.'}
+    }
+    {kind: inline, items: $children}
+}
+
 export def 'r3cli line' [...items: any, --alignment: string]: nothing -> record {
     component line {items: (parts $items), alignment: $alignment}
 }
@@ -147,7 +153,7 @@ export def 'r3cli tab-leader' [width: int, symbol?: string]: nothing -> record {
 }
 
 export def 'r3cli field' [label: string, value: any, separator?: record]: nothing -> record {
-    component field {label: $label, text: (display-text $value), separator: $separator}
+    component field {label: $label, separator: $separator} | insert _r3cliField $value
 }
 
 export def 'r3cli section' [title: string, ...children: any, --count: int]: nothing -> record {
@@ -183,12 +189,20 @@ export def 'r3cli column' [
     header: string
     --field: string
     --index: int
+    --selector: closure
+    --presentation: closure
     --alignment: string
 ]: nothing -> record {
-    if ($field != null) == ($index != null) {
-        error make {msg: 'Choose exactly one of --field and --index.'}
+    if ([$field $index $selector] | where {|value| $value != null } | length) != 1 {
+        error make {msg: 'Choose exactly one of --field, --index and --selector.'}
     }
-    component column {header: $header, field: $field, index: $index, alignment: $alignment} | reject kind
+    if ($header | str trim | is-empty) or ($index != null and $index < 0) {
+        error make {msg: 'A column needs a header and a nonnegative index when indexed.'}
+    }
+    component column {
+        header: $header, field: $field, index: $index, selector: $selector,
+        presentation: $presentation, alignment: $alignment
+    } | reject kind
 }
 
 # Construct a table from piped or positional rows. Omit columns to use record field names.
@@ -220,19 +234,89 @@ export def 'r3cli table' [
         }
     }
 
+    if ($data | is-empty) {
+        error make {msg: 'A table needs at least one row.'}
+    }
+
+    let cells = ($data | enumerate | each {|entry|
+        $selected | enumerate | each {|position|
+            let column = $position.item
+            let row = $entry.item
+            try {
+                let field = if $column.index? != null and (is-record $row) {
+                    $row | columns | get $column.index
+                } else {
+                    $column.field?
+                }
+                let value = if $column.selector? != null {
+                    do $column.selector $row
+                } else if $field != null {
+                    $row | get $field
+                } else {
+                    $row | get $column.index
+                }
+                let display = if $column.presentation? != null {
+                    let rendered = (as-component (do $column.presentation $value))
+                    if not (is-inline $rendered) {
+                        error make {msg: 'Cell presentation must return inline content.'}
+                    }
+                    $rendered
+                } else if (is-inline $value) { $value } else { null }
+                {value: $value, field: $field, presentation: $display}
+            } catch {|error|
+                error make {msg: $"Cannot capture row ($entry.index + 1), column ($position.index + 1) '($column.header)': ($error.msg)"}
+            }
+        }
+    })
+    let descriptors = ($selected | each {|column| $column | reject -o selector presentation})
     {
         mode: construct
-        component: (component table {columns: $selected, rows: $data, rowSchema: $row_schema})
+        component: (component table {columns: $descriptors, rows: $data, rowSchema: $row_schema})
+        _r3cliCells: $cells
     }
 }
 
-export def 'r3cli tree-node' [line: any, ...children: record]: nothing -> record {
+export def 'r3cli tree-node' [
+    line: any
+    ...children: record
+    --data: record = {}
+    --max-children: int
+]: nothing -> record {
+    if $max_children != null and ($max_children < 0 or ($children | length) > $max_children) {
+        error make {msg: 'A tree node exceeds its child limit or has a negative limit.'}
+    }
     let label = if (is-record $line) and ($line.kind? == 'line') {
         $line
     } else {
         r3cli line $line
     }
-    {line: $label, children: $children}
+    {line: $label, children: $children, data: $data, _r3cliTreeNode: true}
+}
+
+def project-tree-node [source: any, data: closure, children: closure, presentation: closure, ancestors: list<any>]: nothing -> record {
+    if $source in $ancestors {
+        error make {msg: 'A tree cannot contain a recurring ancestor.'}
+    }
+    let fields = (do $data $source)
+    if not (is-record $fields) {
+        error make {msg: 'A tree data selector must return a record.'}
+    }
+    let line = (do $presentation $source)
+    let nodes = (do $children $source)
+    let descendants = ($nodes | each {|child| project-tree-node $child $data $children $presentation ($ancestors | append [$source]) })
+    r3cli tree-node $line ...$descendants --data $fields
+}
+
+export def 'r3cli tree-from' [
+    source: any
+    --data: closure
+    --children: closure
+    --presentation: closure
+]: nothing -> record {
+    if $data == null or $children == null or $presentation == null {
+        error make {msg: 'Supply data, children and presentation selectors.'}
+    }
+    r3cli tree (project-tree-node $source $data $children $presentation [])
 }
 
 export def 'r3cli tree' [root: record]: nothing -> record {
@@ -271,19 +355,39 @@ export def 'r3cli activity-display' [
     }
 }
 
+export def 'r3cli task-progress' [completed: int, total?: int, --unit: string]: nothing -> record {
+    if $completed < 0 or ($total != null and $total < $completed) {
+        error make {msg: 'Task progress requires nonnegative counts and a completed count within any known total.'}
+    }
+    component progress {completed: $completed, total: $total, unit: $unit} | reject kind
+}
+
 export def 'r3cli progress-display' [
     title: string
-    completed: int
-    total: int
+    completed?: int
+    total?: int
+    --progress: record
     --unit: string
     --state: string = running
     --detail: string
     --spinner: record
     --diagnostic: record
 ]: nothing -> record {
-    let progress = component progress {completed: $completed, total: $total, unit: $unit} | reject kind
+    if $progress != null and ($completed != null or $total != null or $unit != null) {
+        error make {msg: 'Supply a progress value or its counts and unit.'}
+    }
+    let counts = if $progress != null {
+        $progress
+    } else if $completed != null and $total != null {
+        r3cli task-progress $completed $total --unit $unit
+    } else {
+        error make {msg: 'Determinate progress needs completed and total counts.'}
+    }
+    if $counts.total? == null or $counts.completed? == null {
+        error make {msg: 'Determinate progress needs completed and total counts.'}
+    }
     component progress-display {
-        title: $title, progress: $progress, state: $state, detail: $detail, spinner: $spinner, diagnostic: $diagnostic
+        title: $title, progress: $counts, state: $state, detail: $detail, spinner: $spinner, diagnostic: $diagnostic
     }
 }
 
@@ -324,9 +428,97 @@ export def 'r3cli help' [...sections: record, --description: string]: nothing ->
     component help {sections: $sections, description: $description}
 }
 
+const HELP_TITLES = {
+    usage: Usage, subcommands: Subcommands, parameters: Parameters, options: Options
+    examples: Examples, io: 'Input/output', notes: Notes
+}
+
+export def 'r3cli help-select-sections' [help: record, ...ids: string]: nothing -> record {
+    if ($ids | is-empty) { return $help }
+    let available = ($help.sections | each {|section| $section.id})
+    let unknown = ($ids | where {|id| $id not-in $available })
+    if not ($unknown | is-empty) {
+        error make {msg: $"Unknown help section '($unknown | first)'. Available: ($available | str join ', ')."}
+    }
+    $help | reject -o description _r3cliHelpAnchors
+    | update sections ($help.sections | where {|section| $section.id in $ids })
+}
+
+export def 'r3cli help-configure' [help: record, configure: closure]: nothing -> record {
+    let configured = (do $configure $help)
+    if not (is-record $configured) or $configured.kind? != 'help' {
+        error make {msg: 'A help configuration must return an R3CLI help page.'}
+    }
+    $configured | reject -o _r3cliHelpAnchors
+}
+
+def help-section-rank [id: string]: nothing -> int {
+    $HELP_TITLES | columns | enumerate | where item == $id | get -o 0.index | default (-1)
+}
+
+export def 'r3cli help-add-content' [help: record, id: string, ...content: any]: nothing -> record {
+    let rank = (help-section-rank $id)
+    let sections = $help.sections
+    let at = ($sections | enumerate | where {|entry| $entry.item.id == $id } | get -o 0.index)
+    if $at == null and $rank < 0 {
+        error make {msg: $"Unknown help section '($id)'."}
+    }
+    if ($content | is-empty) { return $help }
+    if $at != null {
+        let section = ($sections | get $at)
+        let updated = ($section | update children ($section.children ++ (parts $content)))
+        return ($help | upsert sections ($sections | update $at $updated))
+    }
+    let position = ($sections | enumerate | where {|entry| (help-section-rank $entry.item.id) > $rank }
+        | get -o 0.index | default ($sections | length))
+    let section = (r3cli help-section $id ($HELP_TITLES | get $id) ...$content)
+    $help | upsert sections (($sections | take $position) ++ [$section] ++ ($sections | skip $position))
+}
+
+export def 'r3cli help-add-section' [help: record, section: record, --after: string]: nothing -> record {
+    if $section.kind? != 'help-section' {
+        error make {msg: 'Expected an R3CLI help section.'}
+    }
+    let sections = $help.sections
+    if ($sections | any {|candidate| $candidate.id == $section.id }) {
+        error make {msg: $"Duplicate help section '($section.id)'."}
+    }
+    if $after == null {
+        return ($help | upsert sections ($sections ++ [$section]))
+    }
+    let tails = ($help._r3cliHelpAnchors? | default [])
+    mut anchor = $after
+    loop {
+        let tail = ($tails | where after == $anchor | get -o 0.tail)
+        if $tail == null { break }
+        $anchor = $tail
+    }
+    let at = ($sections | enumerate | where {|entry| $entry.item.id == $anchor } | get -o 0.index)
+    if $at == null {
+        error make {msg: $"Unknown help section '($after)'."}
+    }
+    let position = ($at + 1)
+    $help
+    | upsert sections (($sections | take $position) ++ [$section] ++ ($sections | skip $position))
+    | upsert _r3cliHelpAnchors (($tails | where after != $after) ++ [{after: $after, tail: $section.id}])
+}
+
 # Express semantic values that do not have a native Nushell value.
 # Native filesize, duration, datetime and binary are automatically encoded by the plugin.
 export def 'r3cli semantic-value' [type: string, value: any]: nothing -> record {
-    let wire = if $type in [bytesize duration] { $value } else { display-text $value }
+    let representation = ($value | describe)
+    let wire = match $type {
+        bytesize | duration => ($value | into int)
+        percentage | transfer-rate => {
+            if $representation in [int float] { $value | to json --raw } else { display-text $value }
+        }
+        binary => {
+            if $representation == 'binary' { $value | encode base64 } else { display-text $value }
+        }
+        timestamp => {
+            if $representation == 'datetime' { $value | format date '%+' } else { display-text $value }
+        }
+        _ => (display-text $value)
+    }
     {'$type': $type, value: $wire}
 }

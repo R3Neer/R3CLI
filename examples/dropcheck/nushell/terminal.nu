@@ -42,13 +42,15 @@ def tree-entry [label: string, rows: list<record>, depth: int]: nothing -> recor
         let name = ($first.parts | get $depth)
         if ($first.parts | length) == ($depth + 1) {
             let item = (r3cli line $name (r3cli subtext $"  (status-label $first.kind)"))
-            r3cli tree-node $item
+            r3cli tree-node $item --max-children 0 --data {
+                name: $name, path: $first.path, size: ($first.size | into filesize), status: $first.kind
+            }
         } else {
             tree-entry $name $group ($depth + 1)
         }
     })
     let marker = (r3cli colored-text '▸' --token accent.foreground)
-    r3cli tree-node (r3cli line $marker ' ' $label) ...$children
+    r3cli tree-node (r3cli line $marker ' ' $label) ...$children --data {name: $label, kind: directory}
 }
 
 def make-report [manifest: record, rows: list<record>, operation: string]: nothing -> record {
@@ -78,7 +80,7 @@ def make-report [manifest: record, rows: list<record>, operation: string]: nothi
         (r3cli field 'Version ' $manifest.version $leader)
         (r3cli field 'Created ' $manifest.createdAt $leader)
         (r3cli field 'Delivery ' $"($manifest.deliveryDate) ($manifest.cutoff)" $leader)
-        (r3cli field 'Declared size ' ($manifest.totalSize | into filesize | format filesize KiB) $leader)
+        (r3cli field 'Declared size ' ($manifest.totalSize | into filesize) $leader)
     )
     let reports = (r3cli section Files --count ($rows | length)
         $table
@@ -124,33 +126,23 @@ export def export-result [manifest: record, rows: list<record>, operation: strin
     let files = ($rows | each {|row|
         {
             path: $row.path
-            size: (r3cli semantic-value bytesize $row.size)
-            sha256: (r3cli semantic-value binary ($row.sha256 | decode hex | encode base64))
+            size: ($row.size | into filesize)
+            sha256: ($row.sha256 | decode hex)
             kind: $row.kind
             code: $row.code
         }
     })
-    let result = {
-        version: 1
-        data: {
-            operation: $operation
-            kind: $kind
-            title: $manifest.title
-            release: (r3cli semantic-value semver $manifest.version)
-            createdAt: (r3cli semantic-value timestamp $manifest.createdAt)
-            deliveryDate: (r3cli semantic-value calendar-date $manifest.deliveryDate)
-            cutoff: (r3cli semantic-value time-of-day $manifest.cutoff)
-            totalSize: (r3cli semantic-value bytesize $manifest.totalSize)
-            files: $files
-        }
-    }
-    let json = ($result | to json --raw)
-    # Enter the native result pipeline through the public adapter. Keep the validated wire form for stdout.
-    let projected = ($json | r3cli from-json-result)
-    if ($projected.totalSize | into int) != $manifest.totalSize {
-        error make --unspanned {msg: 'The structured result did not preserve the declared size.'}
-    }
-    $json
+    {
+        operation: $operation
+        kind: $kind
+        title: $manifest.title
+        release: (r3cli semantic-value semver $manifest.version)
+        createdAt: (r3cli semantic-value timestamp $manifest.createdAt)
+        deliveryDate: (r3cli semantic-value calendar-date $manifest.deliveryDate)
+        cutoff: (r3cli semantic-value time-of-day $manifest.cutoff)
+        totalSize: ($manifest.totalSize | into filesize)
+        files: $files
+    } | r3cli to-json-result
 }
 
 def verification-stages [scan: string, check: string, summary: string]: nothing -> record {
@@ -214,7 +206,8 @@ export def verify-live [manifest: record, compact: bool, pace: int, stages: reco
         let display = if $compact {
             r3cli view (r3cli line (r3cli subtext $status)) (r3cli progress-bar ($rows | length) $total)
         } else {
-            r3cli progress-display 'Verifying files' ($rows | length) $total --unit files --detail $status
+            let counts = (r3cli task-progress ($rows | length) $total --unit files)
+            r3cli progress-display 'Verifying files' --progress $counts --detail $status
         }
         $display | r3cli update $progress | ignore
         if $pace > 0 { sleep ($pace * 1ms) }
@@ -274,9 +267,8 @@ export def show-help [command: any, ids: list<string>] {
             (r3cli field stderr 'Human reports, progress and diagnostics.'))
         (r3cli help-section notes Notes 'Dropcheck never writes to the delivery.')
     ]
-    let selected = if ($ids | is-empty) { $sections } else { $sections | where {|section| $section.id in $ids } }
-    let description = if ($ids | is-empty) { 'Inspect and verify a local delivery.' }
-    r3cli help ...$selected --description $description | r3cli show | ignore
+    let page = (r3cli help ...$sections --description 'Inspect and verify a local delivery.')
+    r3cli help-select-sections $page ...$ids | r3cli show | ignore
 }
 
 export def show-explanation [code: string]: nothing -> bool {

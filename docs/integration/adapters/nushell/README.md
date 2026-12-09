@@ -14,9 +14,9 @@ Use the plugin apphost named nu_plugin_r3cli. The initial target is Nushell 0.11
 
 The first r3cli show opens a session. Further Show, Update, Close and Remove calls reuse it. Closing a view freezes its group. The open session disables plugin idle collection until shutdown. The plugin closes the bridge when Nushell ends the plugin connection.
 
-After loading the plugin, import nushell/r3cli/presentation.nu for native component factories. A factory returns a composable record. Use r3cli to-json to export a presentation document. Use r3cli from-json-result to validate JSON and produce Nushell data for pipelines. A local --schemas record can resolve known schema identifiers.
+After loading the plugin, import `nushell/r3cli/presentation.nu` for native component factories. A factory returns a composable record. `r3cli to-json` exports the visual component. Pipe native values into `r3cli to-json-result` to author a structured result, or pipe a captured Table or Tree into `r3cli to-json-table-result` or `r3cli to-json-tree-result` to export its original data. Each writer accepts an inline `--schema`. Supply `--schema-id` together with the inline schema to validate locally and emit its identifier. `r3cli from-json-result` validates and decodes that document. Its `--schemas` record maps known identifiers to definitions.
 
-Filesizes, durations, dates with supported precision and binary values use native Nushell types. Decimal ratios and rates remain exact text. Semantic versions cross the plugin boundary as exact text and can be converted in Nushell with into semver. A native semver custom value must be converted to a string before passing it to the plugin.
+Filesizes, durations, dates with supported precision and binary values use native Nushell types. Decimal ratios and rates remain exact text. Semantic versions can be converted in Nushell with `into semver`. Convert a native semver custom value to a string before passing it to the plugin. Use `r3cli semantic-value` to supply an explicit semantic type or `r3cli from-json-result --preserve-types` to keep tagged values when decoding. The exact two-field record with keys `$type` and `value` denotes a tag. To send ordinary data with those exact keys, wrap it in a `record` tag.
 
 The registry used for a test launch can be selected explicitly with the Nushell command-line option --plugin-config. Registration commands affect the registry selected by that launch.
 
@@ -27,6 +27,8 @@ use ./nushell/r3cli/presentation.nu *
 let view = (r3cli warning 'Checking files' | r3cli show)
 'Checks complete' | r3cli update $view | ignore
 r3cli close $view
+
+{files: 2, size: 4kib} | r3cli to-json-result | r3cli from-json-result
 ```
 
 See [[docs/integration/adapter-session|Adapter session protocol]]. The plugin transport follows the [Nushell plugin protocol](https://www.nushell.sh/contributor-book/plugin_protocol_reference.html).

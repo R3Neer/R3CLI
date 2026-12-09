@@ -8,31 +8,35 @@ Construct a presentation tree with one root and ordered children. See [[docs/pre
 
 ## Responsibilities
 
-`r3cli tree-node` describes the line and child nodes. `r3cli tree` wraps the root for presentation.
+`r3cli tree-node` captures the line, named data and ordered children. `r3cli tree` wraps a root. `r3cli tree-from` projects one root value and its descendants.
 
 ## API contract
 
 ```text
-r3cli tree-node <line: any> [...children: record] -> record
+r3cli tree-node <line: any> [...children: record] [--data <record>] [--max-children <int>] -> record
 r3cli tree <root: record> -> record
+r3cli tree-from <source: any> --data <closure> --children <closure> --presentation <closure> -> record
 ```
 
 ## Rules
 
-The line argument accepts an existing Line, an inline component or a string. The renderer derives branch characters and adapts to narrow output. The Nushell constructor accepts the nested record form; the C# `Tree.From` projection has no corresponding Nushell factory.
+The line argument accepts an existing Line, an inline component or a string. The renderer derives branch characters and adapts to narrow output. Each `r3cli tree-from` closure receives the current source value. The data closure returns a record, the children closure returns the ordered source values for the next level, and the presentation closure returns a Line, an inline component or a string.
 
 ## Structured data
 
-The presentation record describes the visible lines and hierarchy. Retain the source records for filtering or export as a structured result when per-node fields matter.
+`r3cli to-json` exports the visible lines and hierarchy. `r3cli to-json-tree-result` exports the same hierarchy as records with `data` and `children` fields. The `data` record includes the original named values for that node.
 
 ## Example
 
 Load the plugin and import the factories as shown in the [[docs/integration/adapters/nushell/README|Nushell adapter guide]].
 
 ```nu
-let leaf = (r3cli tree-node (r3cli subtext 'profile.toml'))
-let root = (r3cli tree-node 'workspace' $leaf)
-let view = (r3cli tree $root | r3cli show)
+let source = {name: workspace, size: 4kib, children: [{name: profile.toml, size: 4kib, children: []}]}
+let tree = (r3cli tree-from $source
+    --data {|item| {name: $item.name, size: $item.size} }
+    --children {|item| $item.children }
+    --presentation {|item| $item.name })
+let view = ($tree | r3cli show)
 r3cli close $view
 ```
 

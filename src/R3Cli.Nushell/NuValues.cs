@@ -35,7 +35,7 @@ internal static class NuValues
         };
     }
 
-    internal static JsonObject Write(JsonNode? value, JsonElement span, bool semanticTags = false)
+    internal static JsonObject Write(JsonNode? value, JsonElement span, bool semanticTags = false, bool preserveTypes = false)
     {
         if (span.ValueKind != JsonValueKind.Object
             || !span.TryGetProperty("start", out var start) || start.ValueKind != JsonValueKind.Number
@@ -44,7 +44,7 @@ internal static class NuValues
             || !end.TryGetUInt64(out ulong last) || last < first)
             throw new JsonException("Expected a valid Nushell span.");
 
-        return new Writer(new JsonObject { ["start"] = first, ["end"] = last }, semanticTags).Write(value);
+        return new Writer(new JsonObject { ["start"] = first, ["end"] = last }, semanticTags, preserveTypes).Write(value);
     }
 
     private static JsonElement Property(JsonElement value, string name) =>
@@ -127,7 +127,7 @@ internal static class NuValues
 
     private static JsonObject PortableTag(string type, JsonNode value) => new() { ["$type"] = type, ["value"] = value };
 
-    private sealed class Writer(JsonObject span, bool semanticTags)
+    private sealed class Writer(JsonObject span, bool semanticTags, bool preserveTypes)
     {
         internal JsonObject Write(JsonNode? node) => node switch
         {
@@ -135,7 +135,7 @@ internal static class NuValues
             JsonArray list => Tagged("List", new JsonArray([.. list.Select(item => (JsonNode?)Write(item))]), "vals"),
             JsonObject record when semanticTags && record.Count == 2 && record.ContainsKey("value")
                 && record["$type"] is JsonValue type && type.TryGetValue<string>(out string? name) =>
-                WriteSemantic(name, record["value"]),
+                preserveTypes && name != "record" ? WriteRecord(record) : WriteSemantic(name, record["value"]),
             JsonObject record => WriteRecord(record),
             JsonValue value => value.GetValueKind() switch
             {

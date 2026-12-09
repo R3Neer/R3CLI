@@ -8,11 +8,12 @@ Compose inline pieces into one logical line. See [[docs/presentation/components/
 
 ## Responsibilities
 
-`r3cli line` accepts variadic inline records and strings in display order.
+`r3cli line` accepts variadic inline records and strings in display order. `r3cli inline` groups reusable pieces within a line or an inline position such as a table cell.
 
 ## API contract
 
 ```text
+r3cli inline [...items: any] -> record
 r3cli line [...items: any] [--alignment <string>] -> record
 ```
 
@@ -26,7 +27,8 @@ Load the plugin and import the factories as shown in the [[docs/integration/adap
 
 ```nu
 let parts = ['Status: ' (r3cli subtext 'cached')]
-let view = (r3cli line ...$parts --alignment center | r3cli show)
+let status = (r3cli inline ...$parts)
+let view = (r3cli line $status --alignment center | r3cli show)
 r3cli close $view
 ```
 

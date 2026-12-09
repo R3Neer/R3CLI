@@ -16,8 +16,17 @@ internal static class NuSignatures
             "Any", "String", optional: [Position("component", "A component to export.")]),
         Command("from-json-result", "Read versioned result JSON as a Nushell value.",
             "Any", "Any", optional: [Position("document", "A structured result document.")],
-            flags: [Flag("schemas", "Inline schema definitions keyed by schema ID.", new { Record = Array.Empty<object>() })])
+            flags: [Flag("schemas", "Inline schema definitions keyed by schema ID.", new { Record = Array.Empty<object>() }),
+                Flag("preserve-types", "Keep tagged semantic values.")]),
+        Encode("to-json-result", "Encode native values as a versioned structured result."),
+        Encode("to-json-table-result", "Encode the original rows captured by a table."),
+        Encode("to-json-tree-result", "Encode the captured data and children of a tree.")
     };
+
+    private static object Encode(string name, string description) =>
+        Command(name, description, "Any", "String", optional: [Position("value", "A value to encode.")],
+            flags: [Flag("schema", "An inline result schema.", new { Record = Array.Empty<object>() }),
+                Flag("schema-id", "The registered identifier emitted for the schema.", "String")]);
 
     private static object Handle => Position("handle", "An R3CLI view handle.");
 
@@ -53,7 +62,7 @@ internal static class NuSignatures
             examples = Array.Empty<object>()
         };
 
-    private static object Flag(string name, string desc, object? arg, string? abbreviation = null) => new
+    private static object Flag(string name, string desc, object? arg = null, string? abbreviation = null) => new
     {
         @long = name,
         @short = abbreviation,

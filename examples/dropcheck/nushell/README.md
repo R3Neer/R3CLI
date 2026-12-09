@@ -20,6 +20,6 @@ with-env {NU_LIB_DIRS: ($bundle | path join nushell r3cli)} {
 
 If .NET is installed outside PATH, set `R3CLI_DOTNET` to the dotnet executable for the child process. The plugin finds the bridge beside its apphost. The optional `R3CLI_CONFIG` environment variable selects a presentation TOML.
 
-The app reads and verifies the manifest in `domain.nu`. `terminal.nu` uses the public factories to build the report and its help pages. It replaces the mounted root for live changes, freezes the stage summary and removes the current-file display. The adapter's visual tree carries lines and children. The original source records remain available in the application and its structured result.
+The app reads and verifies the manifest in `domain.nu`. `terminal.nu` uses the public factories to build the report and its help pages. It replaces the mounted root for live changes, freezes the stage summary and removes the current-file display. Each tree node keeps the original named fields alongside its visible line. The app writes machine results through `r3cli to-json-result`, and its live progress snapshots use `r3cli task-progress`.
 
 Use `--format data` for the validated structured result or `--format presentation` for the versioned report description. Both are machine-readable JSON on stdout. Human presentation goes to stderr, so a captured stdout stays clean.

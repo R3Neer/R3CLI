@@ -46,10 +46,15 @@ internal sealed class NuCommands : IDisposable
                     return null;
                 }
             case "r3cli to-json":
-                string json = BridgeSession.NormalizeComponent(AsInput(OneInput(incoming, positional)));
+                string json = BridgeSession.NormalizeComponent(NuPresentationInput.Prepare(OneInput(incoming, positional)));
                 return NuValues.Write(JsonValue.Create(json), span);
             case "r3cli from-json-result":
                 return NuResultInput.Project(OneInput(incoming, positional), named, span);
+            case "r3cli to-json-result":
+            case "r3cli to-json-table-result":
+            case "r3cli to-json-tree-result":
+                string result = NuResultInput.Encode(name, OneInput(incoming, positional), named);
+                return NuValues.Write(JsonValue.Create(result), span);
             default:
                 throw new BridgeRequestException("Command.Unknown", $"Unknown plugin command '{name}'.");
         }
@@ -95,39 +100,15 @@ internal sealed class NuCommands : IDisposable
         if (pipeline is JsonArray list)
         {
             foreach (var item in list)
-                items.Add(AsInput(item));
+                items.Add(NuPresentationInput.Prepare(item));
         }
         else if (pipeline is not null)
-            items.Add(AsInput(pipeline));
+            items.Add(NuPresentationInput.Prepare(pipeline));
 
         foreach (var argument in positional.EnumerateArray().Skip(skip))
-            items.Add(AsInput(NuValues.Read(argument)));
+            items.Add(NuPresentationInput.Prepare(NuValues.Read(argument)));
         return items;
     }
-
-    private static JsonObject AsInput(JsonNode? item)
-    {
-        if (item is JsonValue scalar && scalar.TryGetValue<string>(out string? text))
-            return DescriptionInput(new JsonObject { ["kind"] = "text", ["text"] = text });
-
-        if (item is JsonObject record)
-        {
-            if (record.ContainsKey("mode"))
-                return (JsonObject)record.DeepClone();
-            if (record.ContainsKey("version"))
-                return new JsonObject { ["mode"] = "description", ["document"] = record.DeepClone() };
-            if (record.ContainsKey("kind"))
-                return DescriptionInput((JsonObject)record.DeepClone());
-        }
-
-        throw new BridgeRequestException("Input.Invalid", "Expected text, a presentation description, or component input.");
-    }
-
-    private static JsonObject DescriptionInput(JsonObject component) => new()
-    {
-        ["mode"] = "description",
-        ["document"] = new JsonObject { ["version"] = 1, ["component"] = component }
-    };
 
     public void Dispose()
     {

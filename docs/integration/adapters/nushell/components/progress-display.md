@@ -13,19 +13,21 @@ Present a named task with a measurable total. See [[docs/presentation/components
 ## API contract
 
 ```text
-r3cli progress-display <title: string> <completed: int> <total: int> [--unit <string>] [--state <string>] [--detail <string>] [--spinner <record>] [--diagnostic <record>] -> record
+r3cli task-progress <completed: int> [total: int] [--unit <string>] -> record
+r3cli progress-display <title: string> ([completed: int] [total: int] | --progress <record>) [--unit <string>] [--state <string>] [--detail <string>] [--spinner <record>] [--diagnostic <record>] -> record
 ```
 
 ## Rules
 
-The initial state defaults to `running`. Supply both current counts on each replacement. The unit labels the counts and the renderer derives percentage from them. Closing the handle freezes the state already supplied.
+The initial state defaults to `running`. Use a TaskProgress record with a known total or supply both counts positionally. Supply a fresh value on each replacement. The unit labels the counts and the renderer derives percentage from them. Closing the handle freezes the state already supplied.
 
 ## Example
 
 Load the plugin and import the factories as shown in the [[docs/integration/adapters/nushell/README|Nushell adapter guide]].
 
 ```nu
-let view = (r3cli progress-display 'Download' 2 10 --unit files | r3cli show)
+let progress = (r3cli task-progress 2 10 --unit files)
+let view = (r3cli progress-display 'Download' --progress $progress | r3cli show)
 r3cli progress-display 'Download' 10 10 --unit files --state succeeded | r3cli update $view | ignore
 r3cli close $view
 ```
