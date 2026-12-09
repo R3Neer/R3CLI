@@ -10,7 +10,7 @@ How should a consumer find and start the installed R3CLI components with minimal
 
 ## Context
 
-Dropcheck exercises a staged bundle. Python and PowerShell must locate the bridge and its runtime. A Nushell launch also loads the plugin and imports the presentation module. Once loaded, Nushell already opens the bridge session on the first show and reuses it across operations. The work concerns installation and resolution before that first call.
+The [[docs/integration/local-artifacts|local artifact guide]] documents a staged bundle, explicit setup per host and a clean, offline verification procedure. Nushell loads the registered plugin and opens a session on the first show. The deployment decision here concerns the supported first-use experience for installed consumers, including how an installed adapter discovers the bridge, the compatible runtime and, for Nushell, the plugin and factory module.
 
 ## Alternatives
 
