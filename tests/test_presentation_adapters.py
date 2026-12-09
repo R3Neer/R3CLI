@@ -731,9 +731,10 @@ class PresentationAdapters(unittest.TestCase):
         )
         self.assertEqual({"adapter": "powershell", "bindings": "ok", "tasks": "ok"}, output)
         for text in ("Remaining: 3 / Subtext: 3", "Colored: 4", "Tracked: 4", "Bound view: 4",
-                     "Replaced child", "Remaining: 5", "Check test files 2/3 files", "Missing test file"):
+                     "Replaced child", "Remaining: 5", "Check test files 2/3 files", "Missing test file",
+                     "Direct: mounted", "Direct: updated", "First: updated", "Second: updated"):
             self.assertIn(text, stderr)
-        for text in ("Remaining: 7", "Colored: 7", "Bound view: 5"):
+        for text in ("Remaining: 7", "Colored: 7", "Bound view: 5", "Direct: closed", "Second: closed"):
             self.assertNotIn(text, stderr)
 
     def test_powershell_configuration_file_destination_and_bridge_errors(self):

@@ -21,7 +21,7 @@ ConvertTo-R3CliTableResult <Table> [-Schema <dictionary>] [-SchemaId <string>]
 
 ## Rules
 
-Provide at least one row. Positional rows are arrays. Named rows may use dictionaries or PowerShell custom objects. String headers select by position. A field selector uses the declared name, including its case. A selector scriptblock receives the source row. A presentation scriptblock receives the selected value and returns one inline component or string. Both callbacks run during construction, once per cell. An inline component supplied directly as a cell retains its presentation.
+Provide at least one row. Positional rows are arrays. Named rows may use dictionaries or PowerShell custom objects. String headers select by position. A field selector uses the declared name, including its case. A selector scriptblock receives the source row. A presentation scriptblock receives the selected value and returns one inline component or string. Both callbacks run during construction, once per cell. An inline component supplied directly as a cell retains its presentation. In either form, a bound inline component reads the current state when mounted or exported. While the table is mounted, `Set-R3CliState` refreshes the bound cell. Each presentation JSON export captures a standalone snapshot.
 
 Construction captures the supplied row fields or positions. Custom objects used solely with selectors export the selected values when they have no named or positional row shape. Automatic alignment follows the type of the original selected value, including inside another component. The visual description contains the displayed cells. `ConvertTo-R3CliTableResult` emits the captured rows, including hidden fields, in the portable result format.
 

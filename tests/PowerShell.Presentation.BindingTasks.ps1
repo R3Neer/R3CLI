@@ -39,6 +39,47 @@ try {
     Close-R3Cli $group
     Set-R3CliState $source 7
 
+    $cellState = New-R3CliState 'created'
+    $calls = @{ Column = 0; Format = 0 }
+    $cell = New-R3CliBoundText $cellState -Format ({
+        param($value)
+        $calls.Format++
+        "Direct: $value"
+    }.GetNewClosure())
+    $custom = New-R3CliColumn 'Formatted' -Field sample -Presentation ({
+        param($sample)
+        $calls.Column++
+        New-R3CliBoundSubtext $cellState -Format ({ param($value) "${sample}: $value" }.GetNewClosure())
+    }.GetNewClosure())
+    $table = New-R3CliTable -Columns @((New-R3CliColumn 'Direct' -Field direct), $custom) -Rows @(
+        @{ direct = 'Static cell'; sample = 'First' }
+        @{ direct = $cell; sample = 'Second' }
+    )
+    if ($calls.Column -ne 2) { throw 'Column presentation must run once per cell during construction.' }
+    Set-R3CliState $cellState 'exported'
+    $export = ConvertTo-R3CliJson $table | ConvertFrom-Json
+    if ($export.component.rows[0][0].text -cne 'Static cell' -or
+        $export.component.rows[1][0].text -cne 'Direct: exported' -or
+        $export.component.rows[1][1].text -cne 'Second: exported') {
+        throw 'Table export must capture both kinds of bound cells at their original positions.'
+    }
+
+    $beforeMount = $calls.Format
+    Set-R3CliState $cellState 'mounted'
+    if ($calls.Format -ne $beforeMount) { throw 'A static table export must not subscribe to the state.' }
+    $tableGroup = Show-R3Cli 'Table binding test' (New-R3CliSection Status -Children @($table))
+    Set-R3CliState $cellState 'updated'
+    $latest = ConvertTo-R3CliJson $table | ConvertFrom-Json
+    if ($latest.component.rows[1][0].text -cne 'Direct: updated' -or
+        $latest.component.rows[1][1].text -cne 'Second: updated' -or
+        $export.component.rows[1][0].text -cne 'Direct: exported' -or $calls.Column -ne 2) {
+        throw 'Refreshing bindings must preserve earlier exports and captured column presentation.'
+    }
+    Close-R3Cli $tableGroup
+    $beforeClose = $calls.Format
+    Set-R3CliState $cellState 'closed'
+    if ($calls.Format -ne $beforeClose) { throw 'Closing the table group must detach bound cells.' }
+
     $stages = New-R3CliStagesDisplay 'Test tasks' -Stages @(
         (New-R3CliActivityDisplay 'Check test files')
         (New-R3CliActivityDisplay 'Summarize')

@@ -77,16 +77,27 @@ function Resolve-R3CliDescriptionValue {
                 if ($null -ne $Value.PSObject.Properties['R3CliSchemaInput']) {
                     $null = Read-R3CliComponentSnapshot $Value.R3CliSchemaInput $Launch
                 }
-                $snapshot = Read-R3CliComponentSnapshot $Value $Launch
-                foreach ($cell in $Value.R3CliOverrides) {
-                    $snapshot['rows'][$cell.Row][$cell.Column] = $cell.Value
-                }
-                $Value.R3CliSnapshot = $snapshot
+                $Value.R3CliSnapshot = Read-R3CliComponentSnapshot $Value $Launch
             }
             if ($Value.R3CliCategories.Count) {
                 $Hints.Add(@{ path = $Path; columns = $Value.R3CliCategories })
             }
-            return $Value.R3CliSnapshot
+
+            $snapshot = $Value.R3CliSnapshot
+            if ($Value.R3CliOverrides.Count -eq 0) { return $snapshot }
+
+            # Cache the normalized base. Resolve authored cells at their wire positions for each placement or export.
+            $table = [ordered]@{} + $snapshot
+            $rows = $snapshot['rows'].Clone()
+            $table['rows'] = $rows
+            foreach ($cell in $Value.R3CliOverrides) {
+                if ([object]::ReferenceEquals($rows[$cell.Row], $snapshot['rows'][$cell.Row])) {
+                    $rows[$cell.Row] = $rows[$cell.Row].Clone()
+                }
+                $cellPath = @($Path) + @('rows', $cell.Row, $cell.Column)
+                $rows[$cell.Row][$cell.Column] = Resolve-R3CliDescriptionValue $cell.Value $Launch $Hints $SemanticFields $cellPath $Placement
+            }
+            return $table
         }
         if ($Value['mode'] -ceq 'construct') { return (Read-R3CliComponentSnapshot $Value $Launch) }
         if ($Value['mode'] -ceq 'description') {
