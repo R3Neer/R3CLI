@@ -19,7 +19,7 @@ New-R3CliActivityDisplay <Title> [-State <string>] [-Detail <string>]
 
 ## Rules
 
-Running is the default state. Provide a replacement when the operation completes. The renderer chooses whether movement is available for the destination.
+Running is the default state. Call `Complete-R3CliTask` on its handle to publish the outcome and stop animation. Pass final progress to complete the activity with a known total. The renderer chooses whether movement is available for the destination.
 
 ## Example
 
@@ -29,8 +29,7 @@ Run from the repository root with R3CLI_BRIDGE set to the bridge executable or D
 Import-Module ./powershell/R3CLI.Presentation/R3CLI.Presentation.psd1
 
 $handle = New-R3CliActivityDisplay 'Checking files' | Show-R3Cli
-Update-R3Cli $handle (New-R3CliActivityDisplay 'Checking files' -State succeeded) | Out-Null
-$handle | Close-R3Cli
+Complete-R3CliTask $handle succeeded
 ```
 
 The task moves from a running indicator to a success tick.

@@ -20,7 +20,7 @@ New-R3CliProgressDisplay <Title> <Completed> <Total> [-Unit <string>]
 
 ## Rules
 
-Counts are constructor arguments. Running is the default state. Supply a fresh task snapshot via Update when counts or state change.
+Counts are constructor arguments. Running is the default state. Use `Update-R3Cli` for intermediate counts. Use `Complete-R3CliTask` to publish the outcome and final counts together.
 
 ## Example
 
@@ -30,8 +30,7 @@ Run from the repository root with R3CLI_BRIDGE set to the bridge executable or D
 Import-Module ./powershell/R3CLI.Presentation/R3CLI.Presentation.psd1
 
 $handle = New-R3CliProgressDisplay Copying 2 5 -Unit files | Show-R3Cli
-Update-R3Cli $handle (New-R3CliProgressDisplay Copying 5 5 -Unit files -State succeeded) | Out-Null
-$handle | Close-R3Cli
+Complete-R3CliTask $handle succeeded -Progress (New-R3CliTaskProgress 5 5 -Unit files)
 ```
 
 The replacement changes `2/5 files` at 40% to `5/5 files` at 100%.

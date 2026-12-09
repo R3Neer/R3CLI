@@ -174,21 +174,24 @@ function New-DropcheckStages {
 }
 
 function New-DropcheckProgress {
-    param([long] $Completed, [long] $Total, [string] $File, [long] $Bytes, [TimeSpan] $Elapsed,
-        [string] $State = 'running', [switch] $Compact)
+    param([hashtable] $Frame)
 
-    $invariant = [Globalization.CultureInfo]::InvariantCulture
-    $milliseconds = $Elapsed.TotalMilliseconds.ToString('0', $invariant)
-    $rate = if ($Elapsed.TotalSeconds -gt 0) {
-        ($Bytes / $Elapsed.TotalSeconds).ToString('0', $invariant)
+    if ($Frame.Compact) {
+        New-R3CliProgressBar $Frame.Completed $Frame.Total
     } else {
-        '0'
+        New-R3CliProgressDisplay 'Verify delivery' $Frame.Completed $Frame.Total -Unit files
     }
-    $detail = "$File | $milliseconds ms | $rate B/s"
-    if ($Compact) {
-        return New-R3CliProgressDisplay 'Check files' $Completed $Total -State $State -Unit files
+
+    $leader = New-R3CliTabLeader 15 '.'
+    $rate = if ($Frame.Elapsed.Ticks -gt 0 -and $Frame.Bytes -gt 0) {
+        New-R3CliSemanticValue 'transfer-rate' ([decimal] $Frame.Bytes * [TimeSpan]::TicksPerSecond / $Frame.Elapsed.Ticks)
+    } else {
+        'Waiting for file data'
     }
-    New-R3CliProgressDisplay 'Check files' $Completed $Total -State $State -Unit files -Detail $detail
+    New-R3CliField 'Completion' (New-R3CliSemanticValue percentage ([decimal] $Frame.Completed / $Frame.Total)) -Separator $leader
+    New-R3CliField 'Elapsed' $Frame.Elapsed -Separator $leader
+    New-R3CliField 'Read rate' $rate -Separator $leader
+    New-R3CliField 'Current file' $Frame.File -Separator $leader
 }
 
 function New-DropcheckMetrics {

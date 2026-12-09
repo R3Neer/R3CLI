@@ -15,12 +15,13 @@ Collect related fragments and let the caller replace or close the mounted group 
 ```text
 New-R3CliView [-Children <object[]>]
 Get-R3CliViewHandle <View>
+New-R3CliBoundView <Source> <Build>
 Show-R3Cli; Update-R3Cli; Close-R3Cli; Remove-R3Cli
 ```
 
 ## Rules
 
-Strings become Text. Show returns a root handle, Update replaces its contents, Close freezes it, and Remove invalidates it. `Get-R3CliViewHandle` returns the handle reserved by the view. It can be used after the view is shown, including when it is nested inside another component. Retaining the same view in an update to its immediate parent preserves its handle and current content. A mounted view belongs to one session and one parent. Closing or removing its parent applies recursively.
+Strings become Text. Show returns a root handle, Update replaces its contents, Close freezes it, and Remove invalidates it. `Get-R3CliViewHandle` returns the handle reserved by the view. It can be used after the view is shown, including when it is nested inside another component. Retaining the same view in an update to its immediate parent preserves its handle and current content. A mounted view belongs to one session and one parent. Closing or removing its parent applies recursively. A bound view rebuilds its contents from a state value. Use `Set-R3CliState` to refresh it while mounted. See [[docs/integration/adapters/powershell/README|the PowerShell adapter]] for binding lifetime and callbacks.
 
 ## Example
 

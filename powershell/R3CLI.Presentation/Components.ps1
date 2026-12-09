@@ -53,6 +53,19 @@ function Resolve-R3CliDescriptionValue {
         [hashtable] $Placement)
 
     if ($Value -is [Collections.IDictionary]) {
+        if ($null -ne $Value.PSObject.Properties['R3CliBinding']) {
+            $binding = $Value.R3CliBinding
+            $inputValue = ConvertTo-R3CliBindingInput $binding $Launch
+            foreach ($hint in $inputValue['tableColumnCategories']) {
+                $Hints.Add(@{ path = $Path + @($hint.path); columns = $hint.columns })
+            }
+            if ($null -ne $Placement) {
+                $key = [Guid]::NewGuid().ToString('N')
+                $Placement.Bindings.Add(@{ key = $key; path = @($Placement.InputIndex) + $Path; kind = $binding.Kind })
+                $Placement.PendingBindings.Add($key, $binding)
+            }
+            return $inputValue['document']['component']
+        }
         if ($null -ne $Placement -and $null -ne $Value.PSObject.Properties['Handle'] -and $Value['kind'] -ceq 'view') {
             Add-R3CliMount $Placement $Value.Handle $Path
             if ($Value.Handle.SessionId -and $Value.Handle.PSObject.TypeNames -notcontains 'R3Cli.Presentation.TaskHandle') {

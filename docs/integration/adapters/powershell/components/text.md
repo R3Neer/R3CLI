@@ -15,11 +15,14 @@ Capture the display string and select ordinary text, a literal colour, a named t
 ```text
 New-R3CliText [-Value] <object> [-Alignment <string>]
 New-R3CliColoredText [-Value] <object> [-Colour <string> | -Token <string>] [-Alignment <string>]
+New-R3CliBoundText <Source> [-Format <scriptblock>] [-Alignment <string>]
+New-R3CliBoundColoredText <Source> [-Colour <string> | -Token <string>]
+                         [-Format <scriptblock>] [-Alignment <string>]
 ```
 
 ## Rules
 
-Values are converted to display text. A coloured value may use an RGB literal, a configured token, or the containing message's colour when neither option is supplied. The module sends snapshots that can be replaced through a root handle.
+Values are converted to display text. A coloured value may use an RGB literal, a configured token, or the containing message's colour when neither option is supplied. Use the bound constructors to refresh mounted text when `Set-R3CliState` publishes a value. The optional formatter receives the current value and produces one display value.
 
 ## Example
 

@@ -19,7 +19,7 @@ Get-R3CliStageHandle <StagesDisplay> <Index>
 
 ## Rules
 
-Pass activity and progress displays in display order. Use its zero-based index to obtain a stage handle. After showing the display, replace a stage with exactly one activity or progress display. Use `Close-R3Cli` to freeze its current state.
+Pass activity and progress displays in display order. Use its zero-based index to obtain a stage handle. After showing the display, replace a stage with exactly one activity or progress display. Use `Complete-R3CliTask` to publish an outcome and close the stage in the same operation. Pass final counts with `-Progress`.
 
 ## Example
 
@@ -33,7 +33,7 @@ $stages = @((New-R3CliActivityDisplay Scan -State succeeded),
 $display = New-R3CliStagesDisplay Import -Stages $stages
 $group = Show-R3Cli $display
 $copy = Get-R3CliStageHandle $display 1
-Update-R3Cli $copy (New-R3CliProgressDisplay Copy 5 5 -State succeeded) | Out-Null
+Complete-R3CliTask $copy succeeded -Progress (New-R3CliTaskProgress 5 5)
 Close-R3Cli $group
 ```
 

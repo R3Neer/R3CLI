@@ -54,6 +54,8 @@ function Set-R3CliPlacement {
         SessionId = $State.Id
         InputIndex = 0
         Mounts = [Collections.Generic.List[object]]::new()
+        Bindings = [Collections.Generic.List[object]]::new()
+        PendingBindings = @{}
         Pending = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
         Seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     }
@@ -64,7 +66,8 @@ function Set-R3CliPlacement {
     }
     $Fields.inputs = $inputs.ToArray()
     $Fields.mounts = $placement.Mounts.ToArray()
-    $reply = Invoke-R3CliRequest $State $Operation $Fields
+    $Fields.bindings = $placement.Bindings.ToArray()
+    $reply = Invoke-R3CliRequest $State $Operation $Fields $placement.PendingBindings
 
     # Commit local handle identities only after validating the complete mount acknowledgement.
     try {

@@ -2,11 +2,14 @@ Set-StrictMode -Version Latest
 
 $script:Sessions = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
 $script:CurrentSessionId = $null
+$script:RenderingBinding = $false
 $script:SessionOrder = [Collections.Generic.List[string]]::new()
 
 . (Join-Path $PSScriptRoot 'LocalConnection.ps1')
 . (Join-Path $PSScriptRoot 'Transport.ps1')
 . (Join-Path $PSScriptRoot 'Placement.ps1')
+. (Join-Path $PSScriptRoot 'Bindings.ps1')
+. (Join-Path $PSScriptRoot 'Tasks.ps1')
 . (Join-Path $PSScriptRoot 'Components.ps1')
 . (Join-Path $PSScriptRoot 'Results.ps1')
 . (Join-Path $PSScriptRoot 'Collections.ps1')
@@ -19,6 +22,8 @@ $ExecutionContext.SessionState.Module.OnRemove = {
 
 Export-ModuleMember -Function @(
     'Start-R3CliSession', 'Stop-R3CliSession', 'Show-R3Cli', 'Update-R3Cli', 'Close-R3Cli', 'Remove-R3Cli', 'Get-R3CliViewHandle', 'Get-R3CliStageHandle',
+    'New-R3CliState', 'Set-R3CliState', 'New-R3CliBoundText', 'New-R3CliBoundSubtext', 'New-R3CliBoundColoredText',
+    'New-R3CliBoundField', 'New-R3CliBoundView', 'New-R3CliTaskProgress', 'Complete-R3CliTask',
     'ConvertTo-R3CliJson', 'ConvertFrom-R3CliResult', 'ConvertTo-R3CliResult',
     'ConvertTo-R3CliTableResult', 'ConvertTo-R3CliTreeResult', 'New-R3CliComponent',
     'New-R3CliText', 'New-R3CliSubtext', 'New-R3CliColoredText', 'New-R3CliLine', 'New-R3CliView',

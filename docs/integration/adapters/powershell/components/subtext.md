@@ -14,11 +14,12 @@ Mark supporting words with the configured subtext role inside a line or message.
 
 ```text
 New-R3CliSubtext [-Value] <object> [-Alignment <string>]
+New-R3CliBoundSubtext <Source> [-Format <scriptblock>] [-Alignment <string>]
 ```
 
 ## Rules
 
-The constructor captures text and uses the subtext role. A string supplied directly to a composite uses ordinary Text, so construct Subtext explicitly.
+The constructor captures text and uses the subtext role. A string supplied directly to a composite uses ordinary Text, so construct Subtext explicitly. Use `New-R3CliBoundSubtext` to refresh it when `Set-R3CliState` publishes a value.
 
 ## Example
 

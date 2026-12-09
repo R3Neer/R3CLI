@@ -18,17 +18,41 @@ Use `ConvertTo-R3CliJson` for descriptions. Use `ConvertTo-R3CliResult` to valid
 
 `ConvertFrom-R3CliResult` projects data to native values when they can represent it exactly. Use `-PreserveTypes` to retain semantic values and `-SchemaResolver` to resolve a local named schema. Supported native dates, durations and bytes can be passed directly to the result encoder. Use `New-R3CliSemanticValue` when a value needs a declared meaning such as a byte count or ratio.
 
+## Bound presentation and task completion
+
+Create state with `New-R3CliState`, read its current value through `.Value`, and publish changes with `Set-R3CliState`. The bound constructors mirror the corresponding components.
+
+| Constructor | Callback and options |
+|---|---|
+| `New-R3CliBoundText <Source>` | Optional `-Format` and `-Alignment` |
+| `New-R3CliBoundSubtext <Source>` | Optional `-Format` and `-Alignment` |
+| `New-R3CliBoundColoredText <Source>` | Optional `-Format`, `-Alignment` and either `-Colour` or `-Token` |
+| `New-R3CliBoundField <Label> <Source>` | Optional `-Separator`. The value keeps its semantic formatting. |
+| `New-R3CliBoundView <Source> <Build>` | The script block receives the value and emits zero or more components or strings. |
+
+A formatter receives the current value and produces one value. A builder emits the contents of a view whose handle stays addressable. Callbacks run in PowerShell when mounted, exported, or refreshed. Their results are presentation snapshots. Define independently mounted views or other bindings outside the callback. A callback can build components. Session mutations and state assignments inside callbacks raise an error.
+
+One assignment sends one batch per affected session. A callback failure prevents that session's batch from being sent. The assigned state remains available to retry. Closing, removing or replacing the containing output detaches its old bindings. A presentation JSON export evaluates the current state without mounting it.
+
+A task display shown on its own or a stage obtained with `Get-R3CliStageHandle` exposes a task handle. Use `Complete-R3CliTask <Handle> <Outcome>` with `succeeded`, `failed` or `cancelled`. Completion publishes the final marker, stops animation and closes the handle in one operation. Use `-Progress (New-R3CliTaskProgress <Completed> <Total> [-Unit <Label>])` to replace the final counts. Omitting progress preserves the current counts. A failed task also accepts `-Diagnostic`.
+
 ## Example
 
 ```powershell
 Import-Module ./powershell/R3CLI.Presentation/R3CLI.Presentation.psd1
 $session = Start-R3CliSession -BridgePath ./R3Cli.Bridge.dll -Output stdout
 try {
-    $status = New-R3CliView 'Checking files'
-    $report = Show-R3Cli (New-R3CliSection 'Verification' -Children @($status)) -Session $session
-    $child = Get-R3CliViewHandle $status
-    Update-R3Cli $child (New-R3CliSuccess 'Files verified') | Out-Null
+    $remaining = New-R3CliState 3
+    $status = New-R3CliBoundView $remaining {
+        param($count)
+        New-R3CliField Remaining $count
+    }
+    $task = Show-R3Cli (New-R3CliActivityDisplay 'Check files') -Session $session
+    $report = Show-R3Cli $status -Session $session
+    Set-R3CliState $remaining 1
+    Set-R3CliState $remaining 0
     Close-R3Cli $report
+    Complete-R3CliTask $task succeeded -Progress (New-R3CliTaskProgress 3 3 -Unit files)
 } finally {
     Stop-R3CliSession -Session $session
 }

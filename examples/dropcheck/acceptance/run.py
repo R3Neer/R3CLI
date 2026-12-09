@@ -518,6 +518,7 @@ class Acceptance(unittest.TestCase):
                     raw = "".join(chunks)
                     self.assertGreaterEqual(len(set(re.findall(r"[\u2801-\u28ff]", raw))), 2, raw)
                     self.assertRegex(raw, r"\x1b\[[0-9;:]*(?:3[0-8]|9[0-7])(?:[;:]\d+)*m")
+                    self.assertNotIn("Current file", transcript)
                 title = "Verify delivery" if self.language == "powershell" else "Verification"
                 self.assertEqual(1, lines.count(title), transcript)
                 self.assertEqual(1, lines.count("\u2713 Read manifest"), transcript)
@@ -527,6 +528,9 @@ class Acceptance(unittest.TestCase):
                 self.assertTrue(check_lines[0].startswith(f"{marker} Check files 10/10 files"), transcript)
                 self.assertNotRegex(transcript, r"[\u2801-\u28ff\u25cb]\s+(?:Read manifest|Check files|Summarize|Verify delivery)")
                 self.assertIn("image 09.bin", transcript)
+                if self.language == "powershell" and status == 1:
+                    self.assertIn("image 04.bin", transcript)
+                    self.assertIn("missing", transcript.lower())
 
     def test_interactive_verification(self):
         if not self.terminal:
@@ -661,6 +665,9 @@ raise SystemExit(child.returncode)
             len(frames), 2, "The default timed spinner did not visibly change"
         )
         visible = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output)
+        if self.language == "powershell":
+            for label in ("Current file", "Completion", "Read rate", "0/10 files", "9/10 files"):
+                self.assertIn(label, visible, f"Live progress did not show {label!r}")
         for text in ("Check files", "Summarize", "image 09.bin"):
             self.assertIn(text, visible)
         if native_console:

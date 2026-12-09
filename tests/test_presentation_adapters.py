@@ -724,6 +724,18 @@ class PresentationAdapters(unittest.TestCase):
         self.assertNotIn("PowerShell rejected closed update", stderr)
         self.assertNotIn("2048", stderr)
 
+    def test_powershell_binds_components_and_finishes_nested_tasks(self):
+        source = (ROOT / "tests" / "PowerShell.Presentation.BindingTasks.ps1").read_text(encoding="utf-8")
+        output, stderr = self.run_powershell(
+            source, "-Bridge", str(self.bridge), "-DotNet", self.dotnet, "-Config", str(self.config),
+        )
+        self.assertEqual({"adapter": "powershell", "bindings": "ok", "tasks": "ok"}, output)
+        for text in ("Remaining: 3 / Subtext: 3", "Colored: 4", "Tracked: 4", "Bound view: 4",
+                     "Replaced child", "Remaining: 5", "Check test files 2/3 files", "Missing test file"):
+            self.assertIn(text, stderr)
+        for text in ("Remaining: 7", "Colored: 7", "Bound view: 5"):
+            self.assertNotIn(text, stderr)
+
     def test_powershell_construction_and_result_authoring(self):
         source = (ROOT / "tests" / "PowerShell.Presentation.Construction.ps1").read_text(encoding="utf-8")
         output, stderr = self.run_powershell(

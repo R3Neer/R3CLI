@@ -121,18 +121,22 @@ function Invoke-Dropcheck {
             $manifest = Read-DropcheckManifest $settings.Manifest
         } catch {
             if ($live) {
-                $null = Update-R3Cli $readStage (New-R3CliActivityDisplay 'Read manifest' -State failed)
+                Complete-R3CliTask $readStage failed
                 Close-R3Cli $stages
             }
             Write-DropcheckError Dropcheck.InvalidManifest $_.Exception.Message $Bridge $session
             return 2
         }
         if ($live) {
-            $null = Update-R3Cli $readStage (New-R3CliActivityDisplay 'Read manifest' -State succeeded)
-            Close-R3Cli $readStage
+            Complete-R3CliTask $readStage succeeded
+            $null = Update-R3Cli $checkStage (New-R3CliActivityDisplay 'Check files')
             $clock = [Diagnostics.Stopwatch]::new()
             [long] $bytes = 0
-            $null = Update-R3Cli $checkStage (New-DropcheckProgress 0 $manifest.Files.Count $manifest.Files[0].Path 0 $clock.Elapsed -Compact:$settings.Compact)
+            $progress = New-R3CliState @{
+                Completed = 0; Total = $manifest.Files.Count; File = $manifest.Files[0].Path
+                Bytes = 0; Elapsed = $clock.Elapsed; Compact = $settings.Compact
+            }
+            $liveMetrics = Show-R3Cli (New-R3CliBoundView $progress { param($frame) New-DropcheckProgress $frame }) -Session $session
         }
 
         $files = for ($index = 0; $index -lt $manifest.Files.Count; $index++) {
@@ -142,7 +146,10 @@ function Invoke-Dropcheck {
                 continue
             }
             if ($live -and $index -gt 0) {
-                $null = Update-R3Cli $checkStage (New-DropcheckProgress $index $manifest.Files.Count $file.Path $bytes $clock.Elapsed -Compact:$settings.Compact)
+                Set-R3CliState $progress @{
+                    Completed = $index; Total = $manifest.Files.Count; File = $file.Path
+                    Bytes = $bytes; Elapsed = $clock.Elapsed; Compact = $settings.Compact
+                }
             }
             if ($live -and $settings.PaceMs -gt 0) { Start-Sleep -Milliseconds $settings.PaceMs }
 
@@ -158,8 +165,9 @@ function Invoke-Dropcheck {
         $issues = @($files | Where-Object { $null -ne $_.Code }).Count -gt 0
         if ($live) {
             $checkState = if ($issues) { 'failed' } else { 'succeeded' }
-            $null = Update-R3Cli $checkStage (New-DropcheckProgress $manifest.Files.Count $manifest.Files.Count 'Complete' $bytes $clock.Elapsed -State $checkState -Compact:$settings.Compact)
-            Close-R3Cli $checkStage
+            Remove-R3Cli $liveMetrics
+            $finalProgress = New-R3CliTaskProgress $manifest.Files.Count $manifest.Files.Count -Unit files
+            Complete-R3CliTask $checkStage $checkState -Progress $finalProgress
             $null = Update-R3Cli $summaryStage (New-R3CliActivityDisplay 'Summarize' -Spinner (New-R3CliSpinner))
         }
 
@@ -175,7 +183,7 @@ function Invoke-Dropcheck {
                 if ($live) {
                     $verified = @($files | Where-Object Kind -CEQ verified).Count
                     $metrics = New-DropcheckMetrics $verified $manifest.Files.Count $bytes $clock.Elapsed
-                    $null = Update-R3Cli $summaryStage (New-R3CliActivityDisplay 'Summarize' -State succeeded)
+                    Complete-R3CliTask $summaryStage succeeded
                     Close-R3Cli $stages
                     $null = Show-R3Cli $metrics -Session $session
                 } else {

@@ -106,8 +106,9 @@ function Invoke-R3CliOneShot {
 }
 
 function Invoke-R3CliRequest {
-    param([object] $State, [string] $Operation, [System.Collections.IDictionary] $Fields = @{})
+    param([object] $State, [string] $Operation, [System.Collections.IDictionary] $Fields = @{}, [hashtable] $PendingBindings)
 
+    Assert-R3CliMutable
     if ($State.Closed) { throw 'The R3CLI session is closed.' }
     if ($State.Process.HasExited) {
         Close-R3CliTransport $State
@@ -140,6 +141,9 @@ function Invoke-R3CliRequest {
         throw [System.Management.Automation.ErrorRecord]::new(
             [ArgumentException]::new($message), $code, 'InvalidData', $failure['path'])
     }
+    if ($Operation -cin @('show', 'update', 'close', 'remove', 'bind-update', 'finish-task')) {
+        Sync-R3CliBindings $State $reply $PendingBindings
+    }
     $reply
 }
 
@@ -148,6 +152,7 @@ function Start-R3CliSession {
     param([string] $BridgePath, [string] $DotNetPath, [string] $ConfigPath,
         [ValidateSet('stderr', 'stdout')][string] $Output = 'stderr')
 
+    Assert-R3CliMutable
     $launch = Get-R3CliLaunchSpec $BridgePath $DotNetPath
     if (-not $ConfigPath) { $ConfigPath = [Environment]::GetEnvironmentVariable('R3CLI_CONFIG') }
     $fields = @{ output = @{ kind = $Output.ToLowerInvariant() } }
@@ -161,6 +166,7 @@ function Start-R3CliSession {
         Connection = $local.Connection
         Launch = $launch
         NextId = [long]0
+        Bindings = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
         Closed = $false
     }
     try {
@@ -206,6 +212,7 @@ function Stop-R3CliSession {
     param([Parameter(Position = 0, ValueFromPipeline)][object] $Session)
 
     process {
+        Assert-R3CliMutable
         if ($null -ne $Session -or $script:CurrentSessionId) {
             if ($null -ne $Session -and $Session.PSObject.TypeNames -notcontains 'R3Cli.Presentation.Session') {
                 throw 'Expected an R3CLI session.'
@@ -233,6 +240,7 @@ function Show-R3Cli {
     begin { $content = [Collections.Generic.List[object]]::new() }
     process { foreach ($item in $InputObject) { $content.Add($item) } }
     end {
+        Assert-R3CliMutable
         $state = Get-R3CliSessionState $Session
         $kind = if ($content.Count -eq 1 -and $content[0] -is [Collections.IDictionary] -and
             $content[0]['kind'] -cin @('activity-display', 'progress-display')) { 'task' } else { 'view' }
@@ -254,6 +262,7 @@ function Update-R3Cli {
     begin { $content = [Collections.Generic.List[object]]::new() }
     process { foreach ($item in $InputObject) { $content.Add($item) } }
     end {
+        Assert-R3CliMutable
         $state = Get-R3CliHandleState $Handle
         $null = Set-R3CliPlacement $state 'update' $content @{ handle = $Handle.Id }
         $Handle
