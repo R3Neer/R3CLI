@@ -6,13 +6,13 @@ type: concept
 
 ## Responsibilities
 
-The Nushell plugin holds one v2 bridge session across commands. Nushell values represent component inputs and view handles. The bridge renders presentation on the inherited standard channel or file selected when the session opens.
+The Nushell plugin keeps v2 bridge sessions alive across commands. Nushell values represent component inputs and view handles. The bridge renders presentation on the inherited standard channel or file selected when the session opens.
 
 ## Rules
 
 Use the plugin apphost named nu_plugin_r3cli. The initial target is Nushell 0.117. The plugin launches the bridge next to its executable or uses the path specified by R3CLI_BRIDGE. DLL launches respect R3CLI_DOTNET. [[docs/integration/adapters/nushell/configuration|Output configuration]] describes selecting and applying TOML preferences.
 
-The first `r3cli show` opens a session with default preferences. Pass `--output stdout` on that call to choose stdout, or omit it to use stderr. Use `r3cli start-session` to specify preferences or a file destination. The destination stays fixed for the session. Show, Update, Close and Remove reuse the connection. Closing a view freezes its group. `r3cli stop-session` closes the bridge and releases its handles, and Nushell also closes the bridge on shutdown.
+The first `r3cli show` opens a session with default preferences. Pass `--output stdout` on that call to choose stdout, or omit it to use stderr. Use `r3cli start-session` to open an additional session, supply preferences or choose a file destination. The most recently opened active session is the default for new views. Each view handle keeps its owning connection. `r3cli stop-session` releases one session and its handles. Nushell closes all remaining sessions on plugin shutdown.
 
 The plugin advertises `LocalSocket` during the Nushell handshake. The shell can then move the plugin's own protocol to a Windows named pipe or Unix-domain socket, leaving stdout available for the bridge to inherit. If Nushell falls back to stdio mode, stderr remains available and an explicit stdout request reports an error. Stdout here is a process output channel. Pipeline values such as a view handle or structured result still travel through the Nushell plugin protocol.
 

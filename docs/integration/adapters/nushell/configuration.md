@@ -12,8 +12,8 @@ An application captures its presentation preferences in Nushell and supplies the
 
 ```text
 r3cli output-configuration [--path <string> | --from-environment] [--terminal-background <string>] -> record
-r3cli start-session [--configuration <record>] [--output <string> | --output-file <string>] -> nothing
-r3cli stop-session -> nothing
+r3cli start-session [--configuration <record>] [--output <string> | --output-file <string>] -> record
+r3cli stop-session [session: record] -> nothing
 ```
 
 ## Rules
@@ -22,7 +22,11 @@ Omit the path options for default preferences. `--from-environment` reads `R3CLI
 
 Opening the session validates the TOML and reports an error for an invalid or unreadable file. Supply `stdout` or `stderr` to choose an inherited channel. Use `--output-file` with an absolute path to create a new file, optionally using `path expand` in Nushell. An implicit session opened by `r3cli show` uses default preferences.
 
-The plugin holds one presentation session at a time. Stop it to release the destination and invalidate its view handles. A failed open leaves the plugin ready to open another session. Native state handles remain available until released or until the plugin shuts down. Structured results and presentation JSON exports work independently of the session preferences.
+Each successful start returns a session handle and makes it the default for subsequent Show and mounted-view commands. Pass their `--session` flag to select an earlier session explicitly. Update, Close, Remove and Finish Task use the session carried by their view handle.
+
+Stop a specific session by passing its handle as an argument or through the pipeline. Omitting the handle stops the current session. Stopping a session releases its destination and invalidates only its view handles. The most recently opened session that remains live becomes the default when the current one stops. A failed open preserves active sessions and their selection. Use distinct destinations for views that need independent repainting.
+
+Native state handles remain available until released or until the plugin shuts down. Structured results and presentation JSON exports work independently of the session preferences.
 
 ## Example
 
@@ -30,7 +34,13 @@ The plugin holds one presentation session at a time. Stop it to release the dest
 use ./nushell/r3cli/presentation.nu *
 
 let preferences = (r3cli output-configuration --terminal-background '#1e1e2e')
-r3cli start-session --configuration $preferences
-r3cli line 'Report ready.' | r3cli show | ignore
-r3cli stop-session
+let terminal = (r3cli start-session --configuration $preferences)
+let report = ('Checking files' | r3cli show)
+let scratch = (mktemp --directory --tmpdir 'r3cli-report.XXXXXXXX')
+let capture = (r3cli start-session --output-file ($scratch | path join 'report.txt'))
+'Captured separately' | r3cli show --session $capture | ignore
+'Checked files' | r3cli update $report | ignore
+r3cli stop-session $capture
+'Report ready.' | r3cli update $report | ignore
+r3cli stop-session $terminal
 ```

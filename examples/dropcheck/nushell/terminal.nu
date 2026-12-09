@@ -147,7 +147,7 @@ export def export-result [manifest: record, rows: list<record>, operation: strin
 export def start-report [] {
     let output = if $env.DROPCHECK_HUMAN_OUTPUT? == stdout { 'stdout' } else { 'stderr' }
     let configuration = (r3cli output-configuration --from-environment)
-    r3cli start-session --output $output --configuration $configuration
+    r3cli start-session --output $output --configuration $configuration | ignore
 }
 
 export def begin-verification [compact: bool] {

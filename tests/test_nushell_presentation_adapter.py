@@ -432,6 +432,53 @@ print 'Nushell parity checks passed'
 """
 
 
+NUSHELL_CONCURRENT_SESSIONS = r"""
+plugin use r3cli
+
+def require [ok: bool, message: string] {
+    if not $ok { error make {msg: $message} }
+}
+
+let first = (r3cli start-session --output stdout)
+let state = (r3cli state 1)
+let bound = (r3cli bound-text $state {|n| $"Shared state ($n)"})
+let nested = (r3cli view --mount 'Mounted child')
+let parent = (r3cli show $nested $bound)
+let child = (r3cli mounted-view $nested)
+let task = (r3cli progress-display 'First task' 0 2 | r3cli show)
+
+let file = ($env.R3CLI_TEST_REGISTRY | path dirname | path join 'second session.txt')
+let second = (r3cli start-session --output-file $file)
+let parent2 = (r3cli show $nested $bound)
+let child2 = (r3cli mounted-view $nested)
+require ((r3cli mounted-view $nested --session $first) == $child) 'The first mount was lost'
+require ($child != $child2) 'Mount identity did not include its session'
+let updated = ('First child while second is open' | r3cli update $child)
+require ($updated == $child) 'Update did not preserve the first handle'
+'Second child' | r3cli update $child2 | ignore
+'Explicit first output' | r3cli show --session $first | ignore
+r3cli set-state $state 2
+
+let failed_open = (try { r3cli start-session --output-file $file | ignore; false } catch { true })
+require $failed_open 'A session unexpectedly reopened an existing file'
+'Still in the second session' | r3cli show | ignore
+$second | r3cli stop-session
+
+let stale = (try { 'Invalid update' | r3cli update $parent2 | ignore; false } catch { true })
+require $stale 'The second session handle stayed valid after close'
+let still_bound = (try { r3cli release-state $state; false } catch { true })
+require $still_bound 'Closing the second session detached the first session state'
+r3cli set-state $state 3
+'First child after second closed' | r3cli update $child | ignore
+r3cli finish-task $task succeeded --progress (r3cli task-progress 2 2)
+r3cli close $parent
+r3cli release-state $state
+'Restored implicit destination' | r3cli show | ignore
+r3cli stop-session
+print (open --raw $file | to json -r)
+"""
+
+
 class NushellPresentationAdapter(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -539,6 +586,22 @@ class NushellPresentationAdapter(unittest.TestCase):
         self.assertNotEqual(plugin, bridge)
         self.wait_for_exit(plugin, bridge)
         return report
+
+    def test_nushell_sessions_keep_their_handles_and_bindings(self):
+        stdout, stderr = self.run_presentation_driver(NUSHELL_CONCURRENT_SESSIONS, with_module=True)
+        *lines, captured = stdout.strip().splitlines()
+        terminal = "\n".join(lines)
+        contents = json.loads(captured)
+        for expected in ("Shared state 2", "Shared state 3", "First child while second is open",
+                         "First child after second closed", "Explicit first output", "First task 2/2",
+                         "Restored implicit destination"):
+            self.assertIn(expected, terminal)
+        for expected in ("Shared state 2", "Second child", "Still in the second session"):
+            self.assertIn(expected, contents)
+        for forbidden in ("Shared state 3", "First child", "Explicit first output", "Restored implicit destination"):
+            self.assertNotIn(forbidden, contents)
+        self.assertNotIn("Second child", terminal)
+        self.assertEqual("", stderr)
 
     def test_nushell_configuration_and_parity(self):
         stdout, stderr = self.run_presentation_driver(NUSHELL_PARITY, with_module=True)

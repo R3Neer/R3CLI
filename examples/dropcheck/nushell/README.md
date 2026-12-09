@@ -18,7 +18,7 @@ with-env {NU_LIB_DIRS: ($bundle | path join nushell r3cli)} {
 }
 ```
 
-If .NET is installed outside PATH, set `R3CLI_DOTNET` to the dotnet executable for the child process. The plugin finds the bridge beside its apphost. For a human `inspect` or `verify`, Dropcheck reads `R3CLI_CONFIG` through the public output configuration API. It resolves relative paths from the working directory. An invalid or unreadable TOML reports `Dropcheck.InvalidArguments` on stderr and exits with status 2. JSON exports are independent of this preference.
+If .NET is installed outside PATH, set `R3CLI_DOTNET` to the dotnet executable for the child process. The plugin finds the bridge beside its apphost. For a human `inspect` or `verify`, Dropcheck reads `R3CLI_CONFIG` through the public output configuration API and opens a session with the selected preferences. It resolves relative paths from the working directory. An invalid or unreadable TOML reports `Dropcheck.InvalidArguments` on stderr and exits with status 2. JSON exports are independent of this preference.
 
 The app reads and verifies the manifest in `domain.nu`. `terminal.nu` uses the public factories to build the report and its help pages. It publishes the current path, elapsed time, read rate and progress to a state observed by the live detail view. It finishes each stage through its task handle. The final count and outcome of the file check are published together, and the live detail view is removed before the report. Each tree node keeps the original named fields alongside its visible line. The app writes machine results through `r3cli to-json-result`, and its live progress snapshots use `r3cli task-progress`.
 

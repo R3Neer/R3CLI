@@ -5,12 +5,11 @@ namespace R3Cli.Nushell;
 
 internal sealed class NuCommands(bool hasStdout) : IDisposable
 {
-    private BridgeSession? _session;
-    private readonly Dictionary<string, (string Id, bool IsTask)> _mounted = new(StringComparer.Ordinal);
+    private readonly List<NuSession> _sessions = [];
     private readonly NuBindings _bindings = new();
 
     /// <summary>Whether the plugin owns a live session or native state handles.</summary>
-    internal bool KeepAlive => _session is { IsOpen: true } || _bindings.HasStates;
+    internal bool KeepAlive => _sessions.Any(session => session.IsOpen) || _bindings.HasStates;
 
     internal JsonNode? Run(
         string name,
@@ -20,6 +19,8 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
         JsonElement? input,
         EvaluateProjection evaluate)
     {
+        if (name != "r3cli get-state")
+            PruneClosedSessions();
         JsonNode? incoming = input is { } value ? NuValues.Read(value) : null;
         switch (name)
         {
@@ -28,27 +29,28 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
             case "r3cli get-state":
                 return JsonNode.Parse(_bindings.Get(NuBindings.StateId(OneInput(incoming, positional))).GetRawText());
             case "r3cli set-state":
-                _bindings.Set(NuBindings.StateId(NuValues.Read(positional[0])), positional[1], _session, evaluate);
+                _bindings.Set(NuBindings.StateId(NuValues.Read(positional[0])), positional[1], _sessions, evaluate);
                 return null;
             case "r3cli release-state":
-                _bindings.Release(NuBindings.StateId(OneInput(incoming, positional)));
+                _bindings.Release(NuBindings.StateId(OneInput(incoming, positional)), _sessions);
                 return null;
             case "r3cli start-session":
-                if (_session is { IsOpen: true })
-                    throw new BridgeRequestException("Session.AlreadyOpen", "Stop the current R3CLI session before starting another.");
-                OpenSession(named);
-                return null;
+                return NuValues.Write(new JsonObject { ["session"] = OpenSession(named).Id }, span);
             case "r3cli stop-session":
-                StopSession();
-                return null;
+                {
+                    var requested = OneInput(incoming, positional);
+                    var session = requested is null ? CurrentSession : ResolveSession(requested);
+                    if (session is not null)
+                    {
+                        _sessions.Remove(session);
+                        session.Dispose();
+                    }
+                    return null;
+                }
             case "r3cli show":
                 {
-                    if (_session is not { IsOpen: true })
-                    {
-                        _mounted.Clear();
-                        _bindings.ClearPlacements();
-                    }
-                    var placement = new NuPlacement(_bindings, evaluate, MountedTask);
+                    var session = SelectSession(named);
+                    var placement = new NuPlacement(_bindings, evaluate, key => session?.MountedTask(key));
                     var fields = Placement(incoming, positional, skip: 0, placement);
                     var rendered = fields["inputs"]!.AsArray();
                     string? kind = rendered.Count == 1
@@ -56,23 +58,19 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
                     fields["rootKind"] = Named(named, "task").HasValue || kind is "activity-display" or "progress-display"
                         ? "task" : "view";
                     string? output = ReadOutput(named);
-                    var session = _session is { IsOpen: true } active ? active : OpenSession(named);
+                    session ??= OpenSession(named);
                     if (output is not null && output != session.Destination)
                         throw new BridgeRequestException("Output.AlreadySelected", "The R3CLI session already uses a different output channel.");
-                    var response = session.Request("show", fields);
-                    RememberMounts(response);
-                    _bindings.Apply(response, placement);
+                    var response = session.Request("show", fields, placement);
                     return NuValues.Write(Handle(response, session), span);
                 }
             case "r3cli update":
                 {
                     var (session, handle) = ResolveHandle(positional, null);
-                    var placement = new NuPlacement(_bindings, evaluate, MountedTask);
+                    var placement = new NuPlacement(_bindings, evaluate, session.MountedTask);
                     var fields = Placement(incoming, positional, skip: 1, placement);
                     fields["handle"] = handle;
-                    var response = session.Request("update", fields);
-                    RememberMounts(response);
-                    _bindings.Apply(response, placement);
+                    var response = session.Request("update", fields, placement);
                     return NuValues.Write(Handle(response, session), span);
                 }
             case "r3cli mounted-view":
@@ -81,15 +79,16 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
                     string? key = view?["_r3cliMount"]?.GetValue<string>();
                     if (key is null)
                         throw new BridgeRequestException("View.Invalid", "Expected a View created with --mount.");
-                    if (_session is not { IsOpen: true } session || !_mounted.TryGetValue(key, out var mounted))
-                        throw new BridgeRequestException("View.Unmounted", "Show the parent before requesting a mounted view handle.");
-                    return NuValues.Write(Handle(mounted.Id, session), span);
+                    var session = SelectSession(named);
+                    if (session?.MountedId(key) is not { } id)
+                        throw new BridgeRequestException("View.Unmounted", "Show the parent in this session before requesting its mounted view handle.");
+                    return NuValues.Write(Handle(id, session), span);
                 }
             case "r3cli close":
             case "r3cli remove":
                 {
                     var (session, handle) = ResolveHandle(positional, incoming);
-                    _bindings.Apply(session.Request(name == "r3cli close" ? "close" : "remove", new JsonObject { ["handle"] = handle }));
+                    session.Request(name == "r3cli close" ? "close" : "remove", new JsonObject { ["handle"] = handle });
                     return null;
                 }
             case "r3cli finish-task":
@@ -122,7 +121,7 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
         return pipeline;
     }
 
-    private (BridgeSession Session, string Id) ResolveHandle(JsonElement positional, JsonNode? input)
+    private (NuSession Session, string Id) ResolveHandle(JsonElement positional, JsonNode? input)
     {
         var handle = positional.GetArrayLength() > 0 ? NuValues.Read(positional[0]) : input;
         if (handle is not JsonObject record
@@ -131,11 +130,7 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
             || string.IsNullOrEmpty(id))
             throw new BridgeRequestException("View.Invalid", "Expected an R3CLI view handle.");
 
-        var session = _session;
-        if (session is null || !session.IsOpen || session.Id != sessionId)
-            throw new BridgeRequestException("Session.Closed", "The view belongs to a different or closed R3CLI session.");
-
-        return (session, id);
+        return (FindSession(sessionId), id);
     }
 
     private void FinishTask(JsonElement positional, JsonElement named)
@@ -154,7 +149,7 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
             var prepared = NuPresentationInput.Prepare(NuValues.Read(diagnostic));
             fields["diagnostic"] = prepared["document"]?["component"]?.DeepClone();
         }
-        _bindings.Apply(session.Request("finish-task", fields));
+        session.Request("finish-task", fields);
     }
 
     private static JsonElement? Named(JsonElement named, string name)
@@ -165,9 +160,25 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
         return null;
     }
 
-    private BridgeSession OpenSession(JsonElement named)
+    private NuSession? CurrentSession => _sessions.LastOrDefault(session => session.IsOpen);
+
+    private NuSession? SelectSession(JsonElement named) => Named(named, "session") is { } argument
+        ? ResolveSession(NuValues.Read(argument)) : CurrentSession;
+
+    private NuSession ResolveSession(JsonNode? value)
     {
-        StopSession();
+        if (value is not JsonObject record || record.ContainsKey("handle") ||
+            record["session"] is not JsonValue key || !key.TryGetValue<string>(out string? sessionId) || sessionId is null)
+            throw new BridgeRequestException("Session.Invalid", "Expected an R3CLI session handle.");
+        return FindSession(sessionId);
+    }
+
+    private NuSession FindSession(string id) =>
+        _sessions.Find(session => session.Id == id && session.IsOpen)
+            ?? throw new BridgeRequestException("Session.Closed", "The handle belongs to a different or closed R3CLI session.");
+
+    private NuSession OpenSession(JsonElement named)
+    {
         string? channel = ReadOutput(named);
         var destination = new JsonObject { ["kind"] = channel ?? "stderr" };
         if (Named(named, "output-file") is { } outputFile)
@@ -190,7 +201,9 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
             settings["config"] = config;
         }
 
-        return _session = new BridgeSession(settings);
+        var session = new NuSession(settings);
+        _sessions.Add(session);
+        return session;
     }
 
     private static string AbsolutePath(JsonNode? value) =>
@@ -213,22 +226,11 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
         return null;
     }
 
-    private void RememberMounts(JsonObject response)
-    {
-        if (response["changes"]?["mounted"] is not JsonArray mounted)
-            throw new BridgeRequestException("Bridge.InvalidResponse", "The bridge did not return mount changes.");
-        foreach (var mount in mounted)
-            _mounted.Add(mount!["key"]!.GetValue<string>(),
-                (mount["handle"]!.GetValue<string>(), mount["kind"]!.GetValue<string>() == "task"));
-    }
-
-    private bool? MountedTask(string key) => _mounted.TryGetValue(key, out var mount) ? mount.IsTask : null;
-
-    private static JsonObject Handle(JsonObject response, BridgeSession session) =>
+    private static JsonObject Handle(JsonObject response, NuSession session) =>
         Handle(response["handle"]?.GetValue<string>()
             ?? throw new BridgeRequestException("Bridge.InvalidResponse", "The bridge did not return a handle."), session);
 
-    private static JsonObject Handle(string id, BridgeSession session) => new() { ["session"] = session.Id, ["handle"] = id };
+    private static JsonObject Handle(string id, NuSession session) => new() { ["session"] = session.Id, ["handle"] = id };
 
     private static JsonObject Placement(JsonNode? pipeline, JsonElement positional, int skip, NuPlacement placement)
     {
@@ -253,13 +255,23 @@ internal sealed class NuCommands(bool hasStdout) : IDisposable
         void Add(JsonNode? item) => items.Add(NuPresentationInput.Prepare(item, placement, items.Count));
     }
 
-    private void StopSession()
+    private void PruneClosedSessions()
     {
-        _session?.Dispose();
-        _session = null;
-        _mounted.Clear();
-        _bindings.ClearPlacements();
+        for (int index = _sessions.Count - 1; index >= 0; index--)
+        {
+            var session = _sessions[index];
+            if (session.IsOpen)
+                continue;
+            _sessions.RemoveAt(index);
+            session.Dispose();
+        }
     }
 
-    public void Dispose() => StopSession();
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        foreach (var session in _sessions)
+            session.Dispose();
+        _sessions.Clear();
+    }
 }

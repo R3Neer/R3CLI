@@ -7,12 +7,13 @@ internal static class NuSignatures
         Command("show", "Show presentation components and return a view handle.",
             "Any", "Any", rest: Position("content", "Text or components to show."),
             flags: [Flag("output", "Choose stdout or stderr for this session.", "String"),
-                Flag("task", "Mount one task display and return a task handle.")]),
-        Command("start-session", "Open a presentation session with an explicit destination and preferences.", "Nothing", "Nothing",
+                Flag("task", "Mount one task display and return a task handle."), SessionOption]),
+        Command("start-session", "Open a presentation session and return its handle.", "Nothing", "Any",
             flags: [Flag("output", "Choose stdout or stderr.", "String"),
                 Flag("output-file", "Absolute path to a new file.", "String"),
                 Flag("configuration", "Preferences from r3cli output-configuration.", new { Record = Array.Empty<object>() })]),
-        Command("stop-session", "Release the presentation session and its handles.", "Nothing", "Nothing"),
+        Command("stop-session", "Release a presentation session and its view handles.", "Any", "Nothing",
+            optional: [Position("session", "The session to close. Defaults to the current session.")]),
         Command("release-state", "Release a state with no active projections.", "Any", "Nothing",
             optional: [Position("state", "An R3CLI state handle.")]),
         Command("state", "Create observable state from a Nushell value.", "Nothing", "Any",
@@ -26,7 +27,7 @@ internal static class NuSignatures
             flags: [Flag("progress", "The final determinate task progress.", new { Record = Array.Empty<object>() }),
                 Flag("diagnostic", "A diagnostic for a failed task.", new { Record = Array.Empty<object>() })]),
         Command("mounted-view", "Get the handle of a mounted View.", "Any", "Any",
-            optional: [Position("view", "A View created with --mount.")]),
+            optional: [Position("view", "A View created with --mount.")], flags: [SessionOption]),
         Command("update", "Replace a view's presentation and return its handle.",
             "Any", "Any", required: [Handle], rest: Position("content", "Replacement text or components.")),
         Command("close", "Keep a view visible and stop updating it.",
@@ -48,6 +49,8 @@ internal static class NuSignatures
         Command(name, description, "Any", "String", optional: [Position("value", "A value to encode.")],
             flags: [Flag("schema", "An inline result schema.", new { Record = Array.Empty<object>() }),
                 Flag("schema-id", "The registered identifier emitted for the schema.", "String")]);
+
+    private static object SessionOption => Flag("session", "Use a session from r3cli start-session.", new { Record = Array.Empty<object>() });
 
     private static object Handle => Position("handle", "An R3CLI view handle.");
 

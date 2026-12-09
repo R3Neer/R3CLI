@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -7,7 +8,6 @@ namespace R3Cli.Nushell;
 internal sealed class NuBindings
 {
     private readonly Dictionary<string, JsonElement> _values = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Projection> _attached = new(StringComparer.Ordinal);
 
     /// <summary>Whether the plugin must retain state handles before any presentation is mounted.</summary>
     internal bool HasStates => _values.Count != 0;
@@ -25,35 +25,32 @@ internal sealed class NuBindings
         : throw new BridgeRequestException("State.Unknown", "Expected a state created in this Nushell plugin.");
 
     /// <summary>Releases a state that has no active projections.</summary>
-    internal void Release(string state)
+    internal void Release(string state, IEnumerable<NuSession> sessions)
     {
-        if (_attached.Values.Any(projection => projection.State == state))
+        if (sessions.Any(session => session.HasBinding(state)))
             throw new BridgeRequestException("State.Active", "Close or remove bound views before releasing their state.");
         if (!_values.Remove(state))
             throw new BridgeRequestException("State.Unknown", "Expected a state created in this Nushell plugin.");
     }
 
-    /// <summary>Stores an assignment, then publishes one batch for its active projections.</summary>
-    internal void Set(string state, JsonElement value, BridgeSession? session, EvaluateProjection evaluate)
+    /// <summary>Stores an assignment, then publishes each connection's projections independently.</summary>
+    internal void Set(string state, JsonElement value, IEnumerable<NuSession> sessions, EvaluateProjection evaluate)
     {
         Get(state);
         _values[state] = value.Clone();
-        if (session is { IsOpen: true })
+        ExceptionDispatchInfo? failure = null;
+        foreach (var session in sessions)
         {
-            var updates = new JsonArray();
-            foreach (var (id, projection) in _attached)
+            try
             {
-                if (projection.State != state)
-                    continue;
-                updates.Add(new JsonObject
-                {
-                    ["binding"] = id,
-                    ["input"] = NuPresentationInput.Prepare(Render(projection, value, evaluate))
-                });
+                session.UpdateBindings(state, value, evaluate);
             }
-            if (updates.Count > 0)
-                Apply(session.Request("bind-update", new JsonObject { ["updates"] = updates }));
+            catch (Exception error) when (error is BridgeRequestException or ArgumentException or JsonException or InvalidOperationException)
+            {
+                failure ??= ExceptionDispatchInfo.Capture(error);
+            }
         }
+        failure?.Throw();
     }
 
     /// <summary>Renders a binding occurrence and registers its placement for a live operation.</summary>
@@ -78,25 +75,12 @@ internal sealed class NuBindings
         return rendered;
     }
 
-    /// <summary>Reconciles projection lifetimes using a successful response.</summary>
-    internal void Apply(JsonObject response, NuPlacement? placement = null)
-    {
-        if (response["changes"] is not JsonObject changes)
-            return;
-        foreach (var item in changes["detached"]!.AsArray())
-            _attached.Remove(item!.GetValue<string>());
-        foreach (var item in changes["attached"]!.AsArray())
-            _attached.Add(item!["binding"]!.GetValue<string>(), placement!.Pending[item["key"]!.GetValue<string>()]);
-    }
-
-    /// <summary>Releases placements from the previous connection while preserving local state.</summary>
-    internal void ClearPlacements() => _attached.Clear();
-
     /// <summary>Extracts the identity of a state from its public handle.</summary>
     internal static string StateId(JsonNode? value) => (value as JsonObject)?["_r3cliStateId"]?.GetValue<string>()
         ?? throw new BridgeRequestException("State.Invalid", "Expected a value created by r3cli state.");
 
-    private static JsonNode Render(Projection projection, JsonElement value, EvaluateProjection evaluate)
+    /// <summary>Evaluates a projection and validates its rendered component kind.</summary>
+    internal static JsonNode Render(Projection projection, JsonElement value, EvaluateProjection evaluate)
     {
         var rendered = NuValues.Read(evaluate(projection.Closure, value));
         string kind = projection.Kind == "view-content" ? "view" : projection.Kind;
