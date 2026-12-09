@@ -15,7 +15,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from presentation_acceptance.protocol import _schema_validators
+from presentation_acceptance.protocol import PRESENTATION, _schema_validators
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -362,6 +362,39 @@ print(json.dumps({"adapter": "python", "parity": "ok"}))
 """
 
 
+PYTHON_INLINE = r"""
+import json
+import sys
+
+from r3_cli import presentation as ui
+
+bridge, config = sys.argv[1:]
+state = ui.State("before")
+group = ui.Inline(("name", ui.Inline(ui.TabLeader(8, ui.Symbol(".")), ui.Subtext.bind(state))))
+table = ui.Table(["File"], [[group]])
+initial = json.loads(table.to_json(bridge=bridge))
+assert initial["component"]["rows"][0][0]["kind"] == "inline"
+
+try:
+    ui.Inline(ui.Line("block"))
+except TypeError:
+    pass
+else:
+    raise AssertionError("A block must be rejected")
+
+with ui.Session(bridge, config=config) as output:
+    output.show(ui.Line("-> ", ui.Inline(), group))
+    mounted = output.show(table)
+    state.value = "after"
+    mounted.close()
+    state.value = "closed"
+
+current = json.loads(table.to_json(bridge=bridge))
+assert current["component"]["rows"][0][0]["items"][1]["items"][1]["text"] == "closed"
+print(json.dumps(current))
+"""
+
+
 PYTHON_MOUNTS = r"""
 import json
 from pathlib import Path
@@ -617,6 +650,15 @@ class PresentationAdapters(unittest.TestCase):
         output, stderr = self.run_python(PYTHON_PARITY, self.config)
         self.assertEqual({"adapter": "python", "parity": "ok"}, output)
         self.assertEqual("", stderr)
+
+    def test_python_inline_groups_replay_and_refresh_inside_cells(self):
+        output, stderr = self.run_python(PYTHON_INLINE, self.config)
+        self.assertIn("-> name.before", stderr)
+        self.assertIn("name....after", stderr)
+        self.assertNotIn("name....closed", stderr)
+        validator = _schema_validators().get(PRESENTATION)
+        if validator is not None:
+            validator.validate(output)
 
     def test_python_adapter_updates_and_retains_nested_views(self):
         output, stderr = self.run_python(PYTHON_MOUNTS, self.config)

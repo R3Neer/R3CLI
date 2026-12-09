@@ -4,7 +4,7 @@ from ._collections import Column, Row, Table, Tree, TreeNode, encode_table, enco
 from ._components import (
     Activity, Alignment, Banner, BlankLine, ColoredActivity, ColoredFailure, ColoredInfo,
     ColoredSuccess, ColoredText, ColoredWarning, Command, Component, Diagnostic, DiagnosticLevel,
-    Failure, Field, Info, InlineContent, Line, LiteralBlock, MessageBody, Section, Separator,
+    Failure, Field, Info, Inline, InlineContent, Line, LiteralBlock, MessageBody, Section, Separator,
     Subtext, Success, Symbol, TabLeader, Text, Title, View, Warning,
 )
 from ._data import (
@@ -30,7 +30,7 @@ __all__ = [
     "ColoredFailure", "ColoredInfo", "ColoredSuccess", "ColoredText", "ColoredWarning",
     "Column", "Command", "Component", "Diagnostic", "DiagnosticLevel", "Duration",
     "ExamplesSection", "Failure", "Field", "FrameSource", "Help", "HelpBuilder", "HelpSection",
-    "Info", "InlineContent", "InputOutputSection", "Line", "LiteralBlock", "MessageBody",
+    "Info", "Inline", "InlineContent", "InputOutputSection", "Line", "LiteralBlock", "MessageBody",
     "NotesSection", "OptionName", "Optional", "OptionsSection", "OutputConfiguration", "ParametersSection", "Percentage",
     "ProgressBar", "ProgressDisplay", "Repeated", "Row", "Section", "SelectedFrame",
     "SemanticVersion", "Separator", "Session", "Spinner", "StagesDisplay", "SubcommandsSection",

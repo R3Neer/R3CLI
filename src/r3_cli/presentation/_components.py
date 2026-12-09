@@ -245,6 +245,16 @@ class ColoredFailure(Failure):
         super().__init__(ColoredText(_require_string(body, "body")))
 
 
+class Inline(InlineContent):
+    """Reuse an ordered group of pieces in the surrounding inline flow."""
+
+    def __init__(self, *items: InlineContent | str | Iterable[InlineContent | str]) -> None:
+        self.items = _items(items, InlineContent)
+
+    def _node(self, bridge: Bridge) -> dict[str, Any]:
+        return {"kind": "inline", "items": _nodes(self.items, bridge)}
+
+
 class Line(Component):
     def __init__(self, *items: InlineContent | str | Iterable[InlineContent | str]) -> None:
         self.items = _items(items, InlineContent)
