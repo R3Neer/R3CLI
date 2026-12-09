@@ -7,7 +7,7 @@ internal static class ReportData
     internal static string Encode(DeliveryReport report)
     {
         var manifest = report.Manifest;
-        var data = StructuredResult.Capture(new Dictionary<string, object?>
+        return ResultJson.Encode(new Dictionary<string, object?>
         {
             ["operation"] = report.Operation == Operation.Inspect ? "inspect" : "verify",
             ["kind"] = report.Kind,
@@ -19,8 +19,6 @@ internal static class ReportData
             ["totalSize"] = new ByteSize(manifest.TotalSize),
             ["files"] = report.Files.Select(FileFields)
         });
-
-        return new StructuredResult(data).ToJson();
     }
 
     internal static IReadOnlyDictionary<string, object?> FileFields(FileResult file) =>

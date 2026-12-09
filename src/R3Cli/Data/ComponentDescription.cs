@@ -7,16 +7,33 @@ using R3Cli.Sessions;
 
 namespace R3Cli;
 
-/// <summary>Represents one presentation component and its named fields before serialization.</summary>
-/// <param name="Kind">The component kind declared in the presentation schema.</param>
-/// <param name="Fields">The captured fields of the component. The component kind is stored separately.</param>
-public sealed record ComponentDescription(string Kind, PortableValue.Record Fields);
+/// <summary>A captured presentation that components can return from an existing composition.</summary>
+/// <remarks>Create a description by calling <see cref="IComponent.ToDescription"/> on a component.</remarks>
+public sealed record ComponentDescription
+{
+    /// <summary>Captures the renderer kind and fields used to render a component.</summary>
+    internal ComponentDescription(string kind, PortableValue.Record fields)
+    {
+        Kind = kind;
+        Fields = fields;
+    }
+
+    /// <summary>Gets the component kind declared by the presentation schema.</summary>
+    internal string Kind { get; }
+
+    /// <summary>Gets or replaces the captured fields separately from the kind.</summary>
+    internal PortableValue.Record Fields { get; init; }
+}
+
+/// <summary>Constructs and serializes the renderer's captured presentation model.</summary>
 
 internal static class Description
 {
+    /// <summary>Creates a description from renderer fields with ordinal keys.</summary>
     internal static ComponentDescription Create(string kind, params (string Key, PortableValue Value)[] fields) =>
         new(kind, new(fields.ToImmutableDictionary(field => field.Key, field => field.Value, StringComparer.Ordinal)));
 
+    /// <summary>Adds the component kind to its fields and preserves binding metadata.</summary>
     internal static PortableValue.Record AsRecord(ComponentDescription component)
     {
         var record = new PortableValue.Record(component.Fields.Fields.Add("kind", new PortableValue.Text(component.Kind)));
@@ -24,6 +41,7 @@ internal static class Description
         return record;
     }
 
+    /// <summary>Encodes a component in the versioned presentation document.</summary>
     internal static string ToJson(ComponentDescription component) =>
         Json(writer =>
         {
@@ -34,6 +52,7 @@ internal static class Description
             writer.WriteEndObject();
         });
 
+    /// <summary>Writes one JSON value to a UTF-8 buffer and returns its text.</summary>
     internal static string Json(Action<Utf8JsonWriter> write)
     {
         var buffer = new ArrayBufferWriter<byte>();
@@ -42,6 +61,7 @@ internal static class Description
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
+    /// <summary>Writes a value in the presentation description format.</summary>
     internal static void Write(Utf8JsonWriter writer, PortableValue value)
     {
         if (value is null)

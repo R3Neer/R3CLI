@@ -28,6 +28,32 @@
         },
         "document": {
           "$ref": "urn:r3cli:presentation-component:v1"
+        },
+        "tableColumnCategories": {
+          "description": "Optional source categories for the renderer's automatic alignment. Paths start at document.component.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "columns"],
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {"type": "string"},
+                    {"type": "integer", "minimum": 0}
+                  ]
+                }
+              },
+              "columns": {
+                "type": "array",
+                "items": {
+                  "enum": ["other", "number", "text", "boolean", "date-time", "duration", "mixed"]
+                }
+              }
+            }
+          }
         }
       },
       "required": [

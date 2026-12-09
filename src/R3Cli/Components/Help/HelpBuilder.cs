@@ -15,6 +15,7 @@ public sealed class HelpBuilder
     private readonly Dictionary<string, string> _insertionTail = new(StringComparer.Ordinal);
     private bool _frozen;
 
+    /// <summary>Starts a configuration operation from the page's current section order.</summary>
     internal HelpBuilder(IEnumerable<HelpSection> sections) => _sections = [.. sections];
 
     /// <summary>Appends content to an existing section without changing its identity or position.</summary>
@@ -82,6 +83,7 @@ public sealed class HelpBuilder
         _insertionTail[after] = section.Id;
     }
 
+    /// <summary>Returns the configured sections and invalidates the builder for subsequent edits.</summary>
     internal ImmutableArray<HelpSection> Freeze()
     {
         CheckEditable();

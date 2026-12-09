@@ -2,6 +2,8 @@ using System.Collections.Immutable;
 
 namespace R3Cli.Sessions;
 
+/// <summary>Tracks the mounted view tree and stages changes before publishing handle ownership.</summary>
+/// <param name="owner">The output session responsible for this tree.</param>
 internal sealed partial class MountedViews(OutputSession owner) : IDisposable
 {
     // Handles can be offered to several sessions at once. A process-wide reservation
@@ -10,21 +12,43 @@ internal sealed partial class MountedViews(OutputSession owner) : IDisposable
     private static readonly HashSet<ViewHandle> Reservations = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<ViewHandle, MountedView> _mounted = new(ReferenceEqualityComparer.Instance);
 
+    /// <summary>Stages a new root and its nested views before writing the first snapshot.</summary>
     internal PlacementChange PrepareShow(IComponent[] components) =>
         Prepare(new MountedView(new ViewHandle(), parent: null), components, newRoot: true);
 
-    internal PlacementChange PrepareUpdate(ViewHandle handle, IComponent[] components)
-    {
-        RequireOwner(handle);
-        if (handle.State == ViewState.Removed)
-            throw new InvalidOperationException("The view was removed.");
+    /// <summary>Stages replacement content for an active handle owned by this session.</summary>
+    internal PlacementChange PrepareUpdate(ViewHandle handle, IComponent[] components) =>
+        Prepare(GetActiveView(handle), components, newRoot: false);
 
-        var target = _mounted[handle];
-        if (handle.State == ViewState.Closed || HasClosedAncestor(target))
-            throw new InvalidOperationException("The view is closed.");
-        return Prepare(target, components, newRoot: false);
+    /// <summary>Stages a replacement for the sole task in a mounted view.</summary>
+    internal PlacementChange PrepareTaskUpdate(ViewHandle handle, Func<ComponentDescription, ComponentDescription> update)
+    {
+        var target = GetActiveView(handle);
+        if (target.Items is not [ViewItem.Component { Description.Kind: "activity-display" or "progress-display" } task])
+            throw new InvalidOperationException("The view no longer contains a single task.");
+
+        var description = update(task.Description);
+        return new PlacementChange(this, target, [new ViewItem.Component(description)], [], [], [description],
+            PlacementOperation.Update);
     }
 
+    private MountedView GetActiveView(ViewHandle handle)
+    {
+        var target = GetMountedView(handle);
+        if (handle.State == ViewState.Closed || HasClosedAncestor(target))
+            throw new InvalidOperationException("The view is closed.");
+        return target;
+    }
+
+    /// <summary>Gets the effective lifecycle state, including closure inherited from an enclosing view.</summary>
+    internal ViewState EffectiveState(ViewHandle handle)
+    {
+        RequireOwner(handle);
+        return handle.State == ViewState.Active && HasClosedAncestor(_mounted[handle])
+            ? ViewState.Closed : handle.State;
+    }
+
+    /// <summary>Freezes the mounted view and prevents further updates to its descendants.</summary>
     internal void Close(ViewHandle handle)
     {
         RequireOwner(handle);
@@ -32,6 +56,7 @@ internal sealed partial class MountedViews(OutputSession owner) : IDisposable
             handle.State = ViewState.Closed;
     }
 
+    /// <summary>Stages removal from a root or parent, or returns null when the view is already removed.</summary>
     internal PlacementChange? PrepareRemove(ViewHandle handle)
     {
         RequireOwner(handle);
@@ -46,6 +71,7 @@ internal sealed partial class MountedViews(OutputSession owner) : IDisposable
         return new PlacementChange(this, target, parentItems, [], [], [], PlacementOperation.Remove);
     }
 
+    /// <summary>Invalidates every handle in the session and releases the mounted item snapshots.</summary>
     public void Dispose()
     {
         foreach (var view in _mounted.Values)
@@ -85,6 +111,8 @@ internal sealed partial class MountedViews(OutputSession owner) : IDisposable
                 result.Add(component switch
                 {
                     View view => new ViewItem.ChildView(BuildView(view, parent)),
+                    ReplayedContainer replay => new ViewItem.Container(replay.Shell, replay.ChildField,
+                        BuildItems(replay.Children, parent)),
                     StagesDisplay stages => new ViewItem.Container(stages.DescribeWithStages(new PortableValue.Sequence([])),
                         "stages", BuildItems(stages.Stages, parent)),
                     Help help => new ViewItem.Container(help.DescribeWithSections(new PortableValue.Sequence([])),
@@ -235,17 +263,37 @@ internal sealed partial class MountedViews(OutputSession owner) : IDisposable
         return retained.ToImmutable();
     }
 
-    internal enum PlacementOperation { Show, Update, Remove }
+    /// <summary>Identifies the operation represented by a pending placement.</summary>
+    internal enum PlacementOperation
+    {
+        /// <summary>Mounts a fresh root and its nested views.</summary>
+        Show,
+
+        /// <summary>Replaces content within the mounted tree.</summary>
+        Update,
+
+        /// <summary>Removes a mounted view and its descendants.</summary>
+        Remove
+    }
 
     /// <summary>Stages an update against the mounted view tree until presentation succeeds.</summary>
     /// <remarks>Dispose without committing releases any new handle reservations.</remarks>
+    /// <param name="views">The mounted tree that owns the transaction.</param>
+    /// <param name="target">The view to add, replace or remove.</param>
+    /// <param name="items">The staged target items, or its parent's remaining items when removing a child.</param>
+    /// <param name="added">The views reserved by the change.</param>
+    /// <param name="dropped">The views invalidated by a replacement.</param>
+    /// <param name="snapshot">The content prepared for the selected target.</param>
+    /// <param name="operation">The operation to publish after rendering succeeds.</param>
     internal sealed class PlacementChange(
         MountedViews views, MountedView target, ImmutableArray<ViewItem> items,
         MountedView[] added, MountedView[] dropped, ComponentDescription[] snapshot,
         PlacementOperation operation) : IDisposable
     {
         private bool _finished;
+        /// <summary>Gets the handle affected by the staged change.</summary>
         internal ViewHandle Handle => target.Handle;
+        /// <summary>Gets the outermost root affected by the staged change.</summary>
         internal ViewHandle RootHandle
         {
             get
@@ -257,8 +305,10 @@ internal sealed partial class MountedViews(OutputSession owner) : IDisposable
             }
         }
 
+        /// <summary>Gets the target's staged visual snapshot.</summary>
         internal ComponentDescription[] Snapshot { get; } = snapshot;
 
+        /// <summary>Projects the requested terminal region as if the pending change were already applied.</summary>
         internal ComponentDescription[] SnapshotRegion(IReadOnlyCollection<ViewHandle> regionRoots,
             Func<ViewHandle, ComponentDescription, bool, ComponentDescription>? project = null)
         {
@@ -266,14 +316,18 @@ internal sealed partial class MountedViews(OutputSession owner) : IDisposable
             return views.SnapshotRegion(regionRoots, this, project);
         }
 
+        /// <summary>Finds the new root under its reserved handle before it becomes mounted.</summary>
         internal MountedView? StagedRoot(ViewHandle handle) =>
             operation == PlacementOperation.Show && handle == Handle ? target : null;
 
+        /// <summary>Checks whether the pending removal excludes the specified view from the projected region.</summary>
         internal bool Excludes(MountedView view) => operation == PlacementOperation.Remove && view == target;
 
+        /// <summary>Gets the staged items for the target or the current items for an unaffected view.</summary>
         internal ImmutableArray<ViewItem> ItemsFor(MountedView view) =>
             operation != PlacementOperation.Remove && view == target ? items : view.Items;
 
+        /// <summary>Publishes the staged changes and closes the transaction even if publication fails.</summary>
         internal void Commit()
         {
             CheckPending();
@@ -290,6 +344,7 @@ internal sealed partial class MountedViews(OutputSession owner) : IDisposable
             }
         }
 
+        /// <summary>Ends the transaction and releases the reservations for handles staged by it.</summary>
         public void Dispose()
         {
             if (_finished)
@@ -307,16 +362,31 @@ internal sealed partial class MountedViews(OutputSession owner) : IDisposable
     }
 }
 
+/// <summary>Represents one mounted handle and the captured content at its position in the view tree.</summary>
+/// <param name="handle">The handle exposed to the caller.</param>
+/// <param name="parent">The enclosing mounted view, or null for a root.</param>
 internal sealed class MountedView(ViewHandle handle, MountedView? parent)
 {
+    /// <summary>Gets the externally addressable handle for this mounted view.</summary>
     internal ViewHandle Handle { get; } = handle;
+    /// <summary>Gets the enclosing mounted view, or null for a root.</summary>
     internal MountedView? Parent { get; } = parent;
+    /// <summary>Gets or replaces the content snapshot committed for this mounted view.</summary>
     internal ImmutableArray<ViewItem> Items { get; set; } = [];
 }
 
+/// <summary>Represents a captured item in the mounted view tree.</summary>
 internal abstract record ViewItem
 {
+    /// <summary>Stores a component whose description contains no separately mounted child views.</summary>
+    /// <param name="Description">The captured component description.</param>
     internal sealed record Component(ComponentDescription Description) : ViewItem;
+    /// <summary>Places a separately mounted view inside a parent snapshot.</summary>
+    /// <param name="View">The child view whose current committed items are shown.</param>
     internal sealed record ChildView(MountedView View) : ViewItem;
+    /// <summary>Stores a component shell whose child items can contain separately mounted views.</summary>
+    /// <param name="Shell">The captured component description before inserting child items.</param>
+    /// <param name="ChildField">The field into which the child descriptions are written.</param>
+    /// <param name="Items">The captured content of that child field.</param>
     internal sealed record Container(ComponentDescription Shell, string ChildField, ImmutableArray<ViewItem> Items) : ViewItem;
 }

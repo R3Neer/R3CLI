@@ -169,9 +169,11 @@ internal sealed partial class PresentationRenderer
     private readonly record struct DisplayCell(string[] Lines, Style Style, PortableValue.Record? Leader = null, int? SyntaxWidth = null,
         Func<int, IEnumerable<List<StaticLineLayout.Glyph>>>? Syntax = null)
     {
+        /// <summary>Gets the unwrapped cell width from its syntax, fill pattern or widest text line.</summary>
         internal int NaturalWidth => SyntaxWidth ?? (Leader is null ? Lines.Max(Width)
             : (int)Math.Max(1, ((PortableValue.Integer)Leader.Fields["width"]).Value));
 
+        /// <summary>Projects cell content into logical glyph lines for the available width.</summary>
         internal IEnumerable<List<StaticLineLayout.Glyph>> LogicalLines(int width, Func<PortableValue.Record, int, int, IEnumerable<StaticLineLayout.Glyph>> leaderGlyphs)
         {
             if (Syntax is not null)

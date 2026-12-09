@@ -31,8 +31,10 @@ internal static partial class ContractCases
         {
             Contains(sample, "Message sample");
             Contains(sample, "Local block");
-            Check(!Regex.IsMatch(sample, @"\x1b\[(?:[0-9]+;)*(?:38|48);"),
-                  "The neutral theme must preserve the terminal foreground and background.");
+            Check(Regex.IsMatch(sample, @"\x1b\[(?:[0-9]+;)*(?:33|93|38;5;11)(?:;[0-9]+)*m"),
+                  $"The fallback must use the terminal palette for the warning marker: {sample.Replace("\u001b", "ESC")}");
+            Check(!Regex.IsMatch(sample, @"\x1b\[(?:[0-9]+;)*(?:38;2;|48;)"),
+                  "The fallback must not set an RGB foreground or paint a background.");
         }
         Check(HasRgb(RenderThemeSample(mocha), 38, "205;214;244"),
               "Deriving the neutral configurations must not mutate the configured dark background.");

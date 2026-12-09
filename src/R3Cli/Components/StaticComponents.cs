@@ -155,6 +155,7 @@ public readonly record struct Symbol
     /// <summary>Gets the validated pattern. A default-initialized symbol has no value.</summary>
     public string Value => _value ?? throw new InvalidOperationException("The default symbol is invalid.");
 
+    /// <summary>Rejects an uninitialized symbol at the point where a component captures it.</summary>
     internal void RequireValid(string parameterName)
     {
         if (_value is null)
@@ -252,8 +253,10 @@ public sealed class View : IComponent
         Description.Create("view", ("children", ContentCapture.Describe(_initialContent)));
 }
 
+/// <summary>Captures immutable presentation inputs and converts plain strings into text components.</summary>
 internal static class ContentCapture
 {
+    /// <summary>Captures an object's display text and reports conversion failures with the source type.</summary>
     internal static string Text(object? value)
     {
         if (value is null)
@@ -268,6 +271,7 @@ internal static class ContentCapture
         }
     }
 
+    /// <summary>Captures inline components in order, converting plain strings to text.</summary>
     internal static ImmutableArray<IInlineContent> Inline(IEnumerable<InlineInput> content)
     {
         ArgumentNullException.ThrowIfNull(content);
@@ -279,8 +283,10 @@ internal static class ContentCapture
         })];
     }
 
+    /// <summary>Captures an existing sequence of inline components without converting its elements.</summary>
     internal static ImmutableArray<IInlineContent> Inline(IEnumerable<IInlineContent> content) => Components(content);
 
+    /// <summary>Captures block components in order, converting plain strings to text.</summary>
     internal static ImmutableArray<IComponent> Blocks(IEnumerable<ComponentInput> content)
     {
         ArgumentNullException.ThrowIfNull(content);
@@ -292,11 +298,14 @@ internal static class ContentCapture
         })];
     }
 
+    /// <summary>Captures an existing sequence of components without converting its elements.</summary>
     internal static ImmutableArray<IComponent> Blocks(IEnumerable<IComponent> content) => Components(content);
 
+    /// <summary>Describes captured components in order for inclusion in another component description.</summary>
     internal static PortableValue.Sequence Describe<T>(ImmutableArray<T> content) where T : IComponent =>
         new([.. content.Select(component => (PortableValue)Description.AsRecord(component.ToDescription()))]);
 
+    /// <summary>Validates that a value can appear in a single presentation line.</summary>
     internal static void RequireSingleLine(string value, string parameterName)
     {
         TextValidation.RequireUnicode(value);

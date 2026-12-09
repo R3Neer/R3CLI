@@ -5,8 +5,10 @@ using System.Text.Json;
 
 namespace R3Cli.Data;
 
+/// <summary>Reads and writes portable JSON values with optional schema validation.</summary>
 internal static class PortableValueCodec
 {
+    /// <summary>Reads a portable JSON value and validates it against the supplied schema, when present.</summary>
     internal static PortableValue Decode(JsonElement value, ResultSchema? schema = null)
     {
         try
@@ -19,6 +21,7 @@ internal static class PortableValueCodec
         }
     }
 
+    /// <summary>Writes a portable value as JSON, emitting explicit semantic tags where the schema cannot carry type information.</summary>
     internal static void Encode(Utf8JsonWriter writer, PortableValue value, ResultSchema? schema = null) =>
         EncodeValue(writer, value, schema, tagSemantics: false);
 
@@ -217,6 +220,11 @@ internal static class PortableValueCodec
                 return;
             case ResultSchema.Variant variant when value is PortableValue.Variant selected:
                 EncodeVariant(writer, selected, variant, tagSemantics);
+                return;
+            case ResultSchema.Variant variant when value is PortableValue.Record record:
+                if (!record.Fields.TryGetValue("kind", out var discriminator) || discriminator is not PortableValue.Text kind)
+                    throw WriteError("A variant requires a string 'kind' field.");
+                EncodeVariant(writer, new(kind.Value, new(record.Fields.Remove("kind"))), variant, tagSemantics);
                 return;
             case null:
                 EncodeUntyped(writer, value, tagSemantics);

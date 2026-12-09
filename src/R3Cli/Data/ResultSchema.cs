@@ -8,6 +8,7 @@ public abstract record ResultSchema
 {
     private ResultSchema() { }
 
+    /// <summary>Writes the members of this schema node inside its enclosing JSON object.</summary>
     internal abstract void WriteMembers(Utf8JsonWriter writer);
 
     /// <summary>Describes a primitive or semantic scalar by its registered name.</summary>
@@ -18,6 +19,7 @@ public abstract record ResultSchema
         public string Type { get; } = IsScalar(Type) ? Type
             : throw new ArgumentException($"Unsupported scalar schema type '{Type}'.", nameof(Type));
 
+        /// <inheritdoc />
         internal override void WriteMembers(Utf8JsonWriter writer) => writer.WriteString("type", Type);
     }
 
@@ -28,6 +30,7 @@ public abstract record ResultSchema
         /// <summary>Gets the item schema applied at every position.</summary>
         public ResultSchema Items { get; } = Items ?? throw new ArgumentNullException(nameof(Items));
 
+        /// <inheritdoc />
         internal override void WriteMembers(Utf8JsonWriter writer)
         {
             writer.WriteString("type", "sequence");
@@ -43,6 +46,7 @@ public abstract record ResultSchema
         /// <summary>Gets the element schemas in tuple order.</summary>
         public ImmutableArray<ResultSchema> Items { get; } = CaptureItems(Items, minimum: 0, nameof(Items));
 
+        /// <inheritdoc />
         internal override void WriteMembers(Utf8JsonWriter writer)
         {
             writer.WriteString("type", "tuple");
@@ -62,6 +66,7 @@ public abstract record ResultSchema
         /// <summary>Gets the set of fields which can be absent.</summary>
         public ImmutableHashSet<string> Optional { get; } = CaptureOptional(Fields, Optional);
 
+        /// <inheritdoc />
         internal override void WriteMembers(Utf8JsonWriter writer)
         {
             writer.WriteString("type", "record");
@@ -83,6 +88,7 @@ public abstract record ResultSchema
         public ImmutableDictionary<string, Record> Cases { get; } = Cases is { Count: 0 }
             ? throw new ArgumentException("A variant needs at least one case.", nameof(Cases)) : CaptureMap(Cases, nameof(Cases));
 
+        /// <inheritdoc />
         internal override void WriteMembers(Utf8JsonWriter writer)
         {
             writer.WriteString("type", "variant");
@@ -97,6 +103,7 @@ public abstract record ResultSchema
         /// <summary>Gets the schema used for a non-null value.</summary>
         public ResultSchema Value { get; } = Value ?? throw new ArgumentNullException(nameof(Value));
 
+        /// <inheritdoc />
         internal override void WriteMembers(Utf8JsonWriter writer)
         {
             writer.WriteString("type", "nullable");
@@ -112,6 +119,7 @@ public abstract record ResultSchema
         /// <summary>Gets the allowed alternatives.</summary>
         public ImmutableArray<ResultSchema> Options { get; } = CaptureUnion(Options);
 
+        /// <inheritdoc />
         internal override void WriteMembers(Utf8JsonWriter writer)
         {
             writer.WriteString("type", "union");
@@ -130,6 +138,7 @@ public abstract record ResultSchema
         return Read(document.RootElement);
     }
 
+    /// <summary>Reads a schema from a JSON object and validates its declaration.</summary>
     internal static ResultSchema Read(JsonElement element)
     {
         try
@@ -142,6 +151,7 @@ public abstract record ResultSchema
         }
     }
 
+    /// <summary>Writes this schema node as one complete JSON object.</summary>
     internal void Write(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();

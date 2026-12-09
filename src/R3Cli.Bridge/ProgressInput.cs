@@ -54,20 +54,15 @@ internal static partial class PresentationInput
         if (component.TryGetProperty("diagnostic", out var diagnostic))
             fields.Add("diagnostic", ReadComponent(diagnostic, Placement.Diagnostic));
         if (hasProgress)
-        {
-            var progress = component.GetProperty("progress");
-            CheckFields(progress, ["completed", "total"], ["unit"]);
-            var values = ImmutableDictionary.CreateBuilder<string, PortableValue>(StringComparer.Ordinal);
-            ReadCounts(progress, values);
-            if (progress.TryGetProperty("unit", out _))
-            {
-                string unit = GetString(progress, "unit");
-                if (string.IsNullOrWhiteSpace(unit))
-                    throw new ArgumentException("A progress unit must contain text.");
-                values.Add("unit", new PortableValue.Text(unit));
-            }
-            fields.Add("progress", new PortableValue.Record(values.ToImmutable()));
-        }
+            fields.Add("progress", ReadTaskProgress(component.GetProperty("progress")).DescribeKnownTotal());
+    }
+
+    /// <summary>Reads validated task counts with a known total from a display or completion request.</summary>
+    internal static TaskProgress ReadTaskProgress(JsonElement progress)
+    {
+        CheckFields(progress, ["completed", "total"], ["unit"]);
+        return new TaskProgress(progress.GetProperty("completed").GetInt64(), progress.GetProperty("total").GetInt64(),
+            progress.TryGetProperty("unit", out _) ? GetString(progress, "unit") : null);
     }
 
     private static void ReadCounts(JsonElement component, ImmutableDictionary<string, PortableValue>.Builder fields)

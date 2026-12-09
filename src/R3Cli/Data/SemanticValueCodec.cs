@@ -3,6 +3,7 @@ using System.Text.Json;
 
 namespace R3Cli.Data;
 
+/// <summary>Converts supported semantic values between their .NET representation and exact portable payloads.</summary>
 internal static class SemanticValueCodec
 {
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -11,10 +12,12 @@ internal static class SemanticValueCodec
     private const string TimePattern = "HH:mm:ss";
     private const string TimestampPattern = "yyyy-MM-dd'T'HH:mm:ss";
 
+    /// <summary>Identifies the semantic type names accepted by the portable result format.</summary>
     internal static bool IsSemantic(string type) => type is
         "bytesize" or "duration" or "timestamp" or "calendar-date" or "time-of-day"
         or "semver" or "percentage" or "transfer-rate" or "binary";
 
+    /// <summary>Validates a semantic JSON payload and creates its typed .NET value.</summary>
     internal static ISemanticValue Decode(string type, JsonElement value) => type switch
     {
         "bytesize" => new ByteSize(ReadInteger(type, value, nonnegative: true)),
@@ -29,6 +32,7 @@ internal static class SemanticValueCodec
         _ => throw new ArgumentException($"Unsupported semantic type '{type}'.", nameof(type))
     };
 
+    /// <summary>Reconstructs the typed .NET value from its captured portable representation.</summary>
     internal static ISemanticValue Materialize(PortableValue.Semantic value) => (value.Type, value.Value) switch
     {
         ("bytesize", PortableValue.Integer item) => new ByteSize(item.Value),
@@ -43,6 +47,7 @@ internal static class SemanticValueCodec
         _ => throw Invalid(value.Type, "an exact portable representation")
     };
 
+    /// <summary>Captures the value and the semantic tag needed to preserve its meaning on export.</summary>
     internal static PortableValue.Semantic Encode(ISemanticValue value)
     {
         ArgumentNullException.ThrowIfNull(value);

@@ -8,11 +8,8 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
-        var previousEncoding = Console.OutputEncoding;
         try
         {
-            // R3CLI writes UTF-8 bytes, which an attached Windows console decodes using its output code page.
-            Console.OutputEncoding = new UTF8Encoding(false);
             switch (CommandLine.Parse(args))
             {
                 case ShowHelp help:
@@ -46,33 +43,50 @@ internal static class Program
         {
             return Fail("Dropcheck.InvalidArguments", error.Message);
         }
-        finally
-        {
-            Console.OutputEncoding = previousEncoding;
-        }
     }
 
     private static int Run(RunDelivery invocation)
     {
         bool human = invocation.Format == OutputFormat.Human;
         var live = invocation.Operation == Operation.Verify && human ? new LiveVerification() : null;
-        var manifest = ManifestReader.Read(invocation.Manifest);
+        Manifest manifest;
+        try
+        {
+            manifest = ManifestReader.Read(invocation.Manifest);
+        }
+        catch (ManifestException)
+        {
+            live?.FailManifest();
+            throw;
+        }
 
         var report = invocation.Operation == Operation.Inspect
             ? Delivery.Inspect(manifest) : Verify(manifest, invocation.PaceMs, invocation.Compact, live);
 
         if (invocation.Format == OutputFormat.Data)
-            Console.WriteLine(ReportData.Encode(report));
+            WriteJson(ReportData.Encode(report));
         else
         {
             var presentation = ReportPresentation.Create(report);
             if (human)
                 presentation.Show().Close();
             else
-                Console.WriteLine(presentation.ToJson());
+                WriteJson(presentation.ToJson());
         }
 
         return report.HasIssues ? 1 : 0;
+    }
+
+    private static void WriteJson(string document)
+    {
+        if (!Console.IsOutputRedirected)
+        {
+            Console.WriteLine(document);
+            return;
+        }
+
+        using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false), leaveOpen: true);
+        output.WriteLine(document);
     }
 
     private static DeliveryReport Verify(Manifest manifest, int paceMs, bool compact, LiveVerification? live)
@@ -105,13 +119,8 @@ internal static class Program
         component.Show().Close();
     }
 
-    private static OutputScope OpenTerminal()
-    {
-        string? configuration = Environment.GetEnvironmentVariable("R3CLI_CONFIG");
-        return string.IsNullOrEmpty(configuration)
-            ? Output.Use(StandardChannel.Stderr)
-            : Output.Use(StandardChannel.Stderr, OutputConfiguration.Load(configuration));
-    }
+    private static OutputScope OpenTerminal() =>
+        Output.Use(StandardChannel.Stderr, OutputConfiguration.FromEnvironment());
 
     private static int Fail(string code, string details)
     {

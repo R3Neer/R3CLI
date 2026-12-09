@@ -96,8 +96,10 @@ public sealed class Alternatives : IInlineContent
         Description.Create("alternatives", ("items", ContentCapture.Describe(_items)));
 }
 
+/// <summary>Normalizes and validates the inline elements accepted by help syntax components.</summary>
 internal static class HelpSyntax
 {
+    /// <summary>Validates a bare parameter or option name before it receives any syntax decoration.</summary>
     internal static string CaptureName(string name, bool option)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -108,6 +110,7 @@ internal static class HelpSyntax
         return name;
     }
 
+    /// <summary>Captures one inline element for a help syntax wrapper.</summary>
     internal static IInlineContent CaptureItem(InlineInput item) => item.Value switch
     {
         IInlineContent component => component,

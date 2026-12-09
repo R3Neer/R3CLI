@@ -133,6 +133,7 @@ def _literal_and_banner_report():
             "children": [
                 {"kind": "banner", "title": "Default banner"},
                 {"kind": "banner", "title": "Custom banner", "symbol": "=-"},
+                {"kind": "banner", "title": "界a"},
                 {"kind": "literal-block", "content": "a\tb\r\n\r\n\x1b[31mred"},
                 _line("Text: a\tb"),
             ],
@@ -315,13 +316,17 @@ class StaticCases:
         wide_literal = r"\u001B[31mred"
         self.assertEqual(
             [
-                "=" * 80,
+                "=" * 18,
                 "Default banner",
-                "=" * 80,
+                "=" * 18,
                 "",
-                "=-" * 40,
+                "=-" * 8 + "=",
                 "Custom banner",
-                "=-" * 40,
+                "=-" * 8 + "=",
+                "",
+                "=" * 7,
+                "界a",
+                "=" * 7,
                 "",
                 " " + "a   b".ljust(len(wide_literal)) + " ",
                 " " * (len(wide_literal) + 2),

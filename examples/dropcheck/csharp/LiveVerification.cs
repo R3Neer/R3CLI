@@ -8,6 +8,9 @@ internal sealed class LiveVerification
     private readonly View _currentFile = new("Waiting for files.");
     private readonly StagesDisplay _stages;
     private readonly ViewHandle _summary;
+    private readonly TaskHandle _readManifest;
+    private readonly TaskHandle _checkFiles;
+    private readonly TaskHandle _summarize;
     private View? _live;
 
     internal LiveVerification()
@@ -19,17 +22,22 @@ internal sealed class LiveVerification
 
         new View(new Activity("Starting verification."), new ColoredActivity("Local delivery check.")).Show().Close();
         _summary = _stages.Show();
+        _readManifest = _stages.StageAt(0);
+        _checkFiles = _stages.StageAt(1);
+        _summarize = _stages.StageAt(2);
     }
 
     internal void Start(int total, bool compact)
     {
-        _stages.Stages[0].Handle.Update(new ActivityDisplay("Read manifest", state: TaskState.Succeeded));
-        _stages.Stages[1].Handle.Update(new ActivityDisplay("Check files"));
+        _readManifest.Succeed();
+        _checkFiles.Update(new ActivityDisplay("Check files"));
 
         var progress = View.Bind(_progress, frame => CreateProgress(frame, total, compact));
         _live = new View(_currentFile, progress);
         _live.Show();
     }
+
+    internal void FailManifest() => _readManifest.Fail();
 
     internal void Current(string path) => _currentFile.Handle.Update(new Field("Current file", path, ReportPresentation.Leader));
 
@@ -39,10 +47,14 @@ internal sealed class LiveVerification
     internal void Finish(int total, bool hasIssues)
     {
         _live?.Handle.Remove();
-        _stages.Stages[1].Handle.Update(new ProgressDisplay("Check files", new TaskProgress(total, total, "files"),
-            state: hasIssues ? TaskState.Failed : TaskState.Succeeded));
-        _stages.Stages[2].Handle.Update(new ActivityDisplay("Summarize", state: TaskState.Succeeded));
-        _summary.Update(new IComponent[] { _stages });
+        var finalProgress = new TaskProgress(total, total, "files");
+        if (hasIssues)
+            _checkFiles.Fail(finalProgress);
+        else
+            _checkFiles.Succeed(finalProgress);
+        _summarize.Succeed();
+        // Also publish the grouped outcome on append-only destinations.
+        _summary.Update(_stages);
         _summary.Close();
     }
 

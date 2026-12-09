@@ -17,14 +17,14 @@ internal static class HelpPages
     internal static Help CommandHelp(string? topic, string[] ids)
     {
         var format = new Optional(new SyntaxSequence(new OptionName("format"),
-            new Alternatives(new InlineInput[] { "human", "data", "presentation" })));
+            new Alternatives("human", "data", "presentation")));
         var inspect = new Line(new SyntaxSequence(new Command("dropcheck inspect"),
             new ArgumentName("manifest"), format));
         var verify = new Line(new SyntaxSequence(new Command("dropcheck verify"), new ArgumentName("manifest"),
             format, new Optional(new OptionName("compact")),
             new Optional(new SyntaxSequence(new OptionName("pace-ms"), new ArgumentName("milliseconds")))));
         var help = new Line(new SyntaxSequence(new Command("dropcheck help"),
-            new Optional(new Alternatives(new InlineInput[] { "inspect", "verify" })),
+            new Optional(new Alternatives("inspect", "verify")),
             new Optional(new Repeated(new ArgumentName("section")))));
         var explain = new Line(new SyntaxSequence(new Command("dropcheck explain"), new ArgumentName("code")));
 

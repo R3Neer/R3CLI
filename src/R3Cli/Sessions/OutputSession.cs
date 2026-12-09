@@ -2,6 +2,12 @@ using R3Cli.Rendering;
 
 namespace R3Cli.Sessions;
 
+/// <summary>Owns presentation, mounted handles and refresh subscriptions for one output destination.</summary>
+/// <param name="writer">The destination writer used by the renderer.</param>
+/// <param name="configuration">The output preferences for this session.</param>
+/// <param name="applyOuterSpacing">Whether this session adds surrounding multiline spacing.</param>
+/// <param name="channel">The attached standard channel, or null for a writer without terminal ownership.</param>
+/// <param name="ownsWriter">Whether disposal also disposes the destination writer.</param>
 internal sealed partial class OutputSession(
     TextWriter writer,
     OutputConfiguration configuration,
@@ -23,19 +29,44 @@ internal sealed partial class OutputSession(
     private MountedViews? _mounted;
     private MountedViews Placements => _mounted ??= new MountedViews(this);
 
+    /// <summary>Shows a fresh root and returns its handle after committing the mounted content.</summary>
     internal ViewHandle Show(IEnumerable<IComponent> content)
     {
         ArgumentNullException.ThrowIfNull(content);
         return Apply(() => Placements.PrepareShow([.. content]), isUpdate: false);
     }
 
+    /// <summary>Replaces the content of an active view and returns the same handle.</summary>
     internal ViewHandle Update(ViewHandle view, IEnumerable<IComponent> content)
     {
         ArgumentNullException.ThrowIfNull(content);
         return Apply(() => Placements.PrepareUpdate(view, [.. content]), isUpdate: true);
     }
 
-    private ViewHandle Apply(Func<MountedViews.PlacementChange> prepare, bool isUpdate)
+    /// <summary>Updates a task display without replacing its mounted view.</summary>
+    internal void UpdateTask(ViewHandle view, TaskDisplay display) =>
+        Apply(() => Placements.PrepareTaskUpdate(view, _ => BoundDescriptions.RefreshStale(display.ToDescription())),
+            isUpdate: true);
+
+    /// <summary>Publishes the final task display and closes its view under the same session lock.</summary>
+    internal void FinishTask(ViewHandle view, TaskState state, Diagnostic? diagnostic, TaskProgress? progress = null) =>
+        FinishTaskDescription(view, state, diagnostic?.ToDescription(), progress);
+
+    /// <summary>Completes a task using an already validated diagnostic description.</summary>
+    internal void FinishTaskDescription(ViewHandle view, TaskState state, ComponentDescription? diagnostic,
+        TaskProgress? progress = null) =>
+        Apply(() => Placements.PrepareTaskUpdate(view, current =>
+        {
+            var fields = current.Fields.Fields.Remove("spinner")
+                .SetItem("state", new PortableValue.Text(state.ToString().ToLowerInvariant()));
+            if (diagnostic is not null)
+                fields = fields.SetItem("diagnostic", Description.AsRecord(diagnostic));
+            if (progress is { } finalProgress)
+                return new ComponentDescription("progress-display", new(fields.SetItem("progress", finalProgress.DescribeKnownTotal())));
+            return current with { Fields = new PortableValue.Record(fields) };
+        }), isUpdate: true, closeAfterCommit: true);
+
+    private ViewHandle Apply(Func<MountedViews.PlacementChange> prepare, bool isUpdate, bool closeAfterCommit = false)
     {
         lock (_gate)
         {
@@ -48,6 +79,11 @@ internal sealed partial class OutputSession(
                 using var change = prepare();
                 Present(change, isUpdate);
                 change.Commit();
+                if (closeAfterCommit)
+                {
+                    Placements.Close(change.Handle);
+                    RescheduleAfterClose();
+                }
                 ReconcileSubscriptions();
                 return change.Handle;
             }
@@ -58,6 +94,14 @@ internal sealed partial class OutputSession(
         }
     }
 
+    /// <summary>Reads the committed lifecycle state for the bridge.</summary>
+    internal ViewState GetViewState(ViewHandle view)
+    {
+        lock (_gate)
+            return Placements.EffectiveState(view);
+    }
+
+    /// <summary>Freezes a mounted view and reschedules animation for the remaining active region.</summary>
     internal void Close(ViewHandle view)
     {
         lock (_gate)
@@ -69,6 +113,7 @@ internal sealed partial class OutputSession(
         }
     }
 
+    /// <summary>Removes a mounted view and withdraws it from the terminal region if the session still owns that region.</summary>
     internal void Remove(ViewHandle view)
     {
         lock (_gate)
@@ -92,6 +137,7 @@ internal sealed partial class OutputSession(
         }
     }
 
+    /// <summary>Ends the session, releasing repaint ownership and bindings and flushing the destination.</summary>
     public void Dispose()
     {
         lock (_gate)
@@ -99,13 +145,20 @@ internal sealed partial class OutputSession(
             if (_disposed)
                 return;
             CheckPlacementAllowed();
-            ForgetRegion();
-            DetachBindings();
-            _mounted?.Dispose();
-            writer.Flush();
-            if (ownsWriter)
-                writer.Dispose();
-            _disposed = true;
+            try
+            {
+                FinalizeRegion();
+            }
+            finally
+            {
+                _disposed = true;
+                DetachBindings();
+                _mounted?.Dispose();
+                if (ownsWriter)
+                    writer.Dispose();
+                else
+                    writer.Flush();
+            }
         }
     }
 

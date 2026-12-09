@@ -4,16 +4,10 @@ using System.Text;
 
 namespace R3Cli;
 
-/// <summary>Chooses an index in an existing frame sequence from caller-supplied state.</summary>
-/// <typeparam name="TState">The caller-defined state type.</typeparam>
-/// <param name="state">The caller-supplied state used to choose a frame.</param>
-/// <param name="frameCount">The number of available frames.</param>
-/// <returns>A zero-based index less than the number of frames.</returns>
-public delegate int FrameSelector<in TState>(TState state, int frameCount);
-
 /// <summary>Selects how a spinner obtains its current frame.</summary>
 public abstract record FrameSource
 {
+    /// <summary>Captures the source for a spinner with the given frame count.</summary>
     internal abstract PortableValue.Record DescribeFor(int frameCount);
 }
 
@@ -31,6 +25,7 @@ public sealed record TimedFrames : FrameSource
     /// <summary>Gets the delay between frame changes in milliseconds.</summary>
     public int IntervalMs { get; }
 
+    /// <inheritdoc />
     internal override PortableValue.Record DescribeFor(int frameCount) =>
         Description.AsRecord(Description.Create("timed", ("intervalMs", new PortableValue.Integer(IntervalMs))));
 }
@@ -42,6 +37,7 @@ public sealed record SelectedFrame(int Index) : FrameSource
     /// <summary>Gets the fixed zero-based frame index.</summary>
     public int Index { get; } = Index >= 0 ? Index : throw new ArgumentOutOfRangeException(nameof(Index));
 
+    /// <inheritdoc />
     internal override PortableValue.Record DescribeFor(int frameCount)
     {
         if (Index >= frameCount)
@@ -53,12 +49,14 @@ public sealed record SelectedFrame(int Index) : FrameSource
 /// <summary>Shows one frame from a repeating or explicitly selected sequence of symbols.</summary>
 public sealed class Spinner : IInlineContent
 {
+    /// <summary>Gets the standard Unicode spinner frames in playback order.</summary>
     internal static ImmutableArray<Symbol> DefaultFrames { get; } =
     [
         new("⠋"), new("⠙"), new("⠹"), new("⠸"), new("⠼"),
         new("⠴"), new("⠦"), new("⠧"), new("⠇"), new("⠏")
     ];
 
+    /// <summary>Gets the fallback spinner frames for ASCII destinations.</summary>
     internal static ImmutableArray<Symbol> AsciiFrames { get; } = [new("|"), new("/"), new("-"), new("\\")];
 
     private static readonly FrameSource DefaultSource = new TimedFrames();

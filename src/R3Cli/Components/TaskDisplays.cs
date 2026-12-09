@@ -56,6 +56,7 @@ public readonly record struct TaskProgress
     /// <summary>Gets the label used for the counted units, if one was supplied.</summary>
     public string? Unit { get; }
 
+    /// <summary>Captures the completed count, known total and optional unit for a determinate task.</summary>
     internal PortableValue.Record DescribeKnownTotal()
     {
         long total = Total ?? throw new InvalidOperationException("The progress total is unknown.");
@@ -75,7 +76,7 @@ public abstract class TaskDisplay : IComponent
     /// <param name="state">The lifecycle state to display.</param>
     /// <param name="spinner">An optional alternate spinner for an active task.</param>
     /// <param name="diagnostic">An optional diagnostic to display with the task.</param>
-    protected TaskDisplay(string title, string? detail, TaskState state, Spinner? spinner, Diagnostic? diagnostic)
+    private protected TaskDisplay(string title, string? detail, TaskState state, Spinner? spinner, Diagnostic? diagnostic)
     {
         ArgumentNullException.ThrowIfNull(title);
         ContentCapture.RequireSingleLine(title, nameof(title));
@@ -176,6 +177,7 @@ public sealed class ProgressDisplay(string title, TaskProgress progress,
 public sealed class StagesDisplay : IComponent
 {
     private readonly ImmutableArray<View> _stages;
+    private readonly ImmutableArray<TaskHandle> _tasks;
 
     /// <summary>Creates a staged presentation from a title and the task displays in order.</summary>
     /// <param name="title">The text displayed as a heading.</param>
@@ -189,6 +191,7 @@ public sealed class StagesDisplay : IComponent
         Title = title;
         _stages = [.. stages.Select(stage => new View(stage
             ?? throw new ArgumentException("A stage cannot be null.", nameof(stages))))];
+        _tasks = [.. _stages.Select(stage => new TaskHandle(stage.Handle))];
     }
 
     /// <summary>Gets the title displayed above the stages.</summary>
@@ -197,9 +200,15 @@ public sealed class StagesDisplay : IComponent
     /// <summary>Gets the stage views whose handles become active when this component is mounted.</summary>
     public IReadOnlyList<View> Stages => _stages;
 
+    /// <summary>Gets the typed handle for an existing stage. Mount the group before operating on the handle.</summary>
+    /// <param name="index">The zero-based index of the stage.</param>
+    /// <returns>The handle for that stage's mounted task.</returns>
+    public TaskHandle StageAt(int index) => _tasks[index];
+
     /// <inheritdoc />
     public ComponentDescription ToDescription() => DescribeWithStages(ContentCapture.Describe(_stages));
 
+    /// <summary>Captures the staged display using the supplied stage snapshots.</summary>
     internal ComponentDescription DescribeWithStages(PortableValue.Sequence stages) =>
         Description.Create("stages-display", ("title", new PortableValue.Text(Title)), ("stages", stages));
 }

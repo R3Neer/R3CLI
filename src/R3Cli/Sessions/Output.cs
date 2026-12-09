@@ -87,6 +87,15 @@ public static class Output
     /// <exception cref="InvalidOperationException">There is no active output scope, or the content contains an invalid view placement.</exception>
     public static ViewHandle Show(this IComponent component) => Show(Enumerable.Repeat(component, 1));
 
+    /// <summary>Shows a task in the current output scope with typed controls for updates and completion.</summary>
+    /// <param name="task">The task display to mount.</param>
+    /// <returns>The handle for the mounted task.</returns>
+    public static TaskHandle Show(this TaskDisplay task)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return new TaskHandle(Show((IComponent)task));
+    }
+
     /// <summary>Serializes a component description in the versioned presentation JSON format.</summary>
     /// <remarks>This operation does not require an open output scope.</remarks>
     /// <param name="component">The component to describe and serialize.</param>
@@ -117,6 +126,7 @@ public static class Output
         return scope;
     }
 
+    /// <summary>Disposes the active presentation session and restores its enclosing scope.</summary>
     internal static void End(OutputScope scope)
     {
         if (Current.Value != scope)

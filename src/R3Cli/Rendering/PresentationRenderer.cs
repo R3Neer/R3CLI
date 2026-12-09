@@ -5,6 +5,12 @@ using Spectre.Console.Rendering;
 
 namespace R3Cli.Rendering;
 
+/// <summary>Composes presentation descriptions into validated rows and writes them to the selected destination.</summary>
+/// <param name="writer">The destination used for plain text and styled output.</param>
+/// <param name="console">The optional styling console associated with the writer.</param>
+/// <param name="readWidth">The current destination width, or null when it cannot be measured.</param>
+/// <param name="configuration">The layout, styling and character preferences for the session.</param>
+/// <param name="applyOuterSpacing">Whether this renderer supplies the surrounding spacing for multiline replies.</param>
 internal sealed partial class PresentationRenderer(
     TextWriter writer,
     IAnsiConsole? console,
@@ -20,22 +26,26 @@ internal sealed partial class PresentationRenderer(
         _ => console?.Profile.Capabilities.Unicode == false
     };
 
+    /// <summary>Creates a renderer with a fixed width and explicit spacing and output preferences.</summary>
     internal PresentationRenderer(
         TextWriter writer, IAnsiConsole? console, int width, OutputConfiguration configuration, bool applyOuterSpacing)
         : this(writer, console, () => width, configuration, applyOuterSpacing)
     {
     }
 
+    /// <summary>Creates a renderer with a fixed width and without surrounding multiline spacing.</summary>
     internal PresentationRenderer(TextWriter writer, IAnsiConsole? console, int width)
         : this(writer, console, width, OutputConfiguration.Default, applyOuterSpacing: false)
     {
     }
 
+    /// <summary>Creates a renderer using the reference width and an optional styling console.</summary>
     internal PresentationRenderer(TextWriter writer, IAnsiConsole? console)
         : this(writer, console, StaticLineLayout.ReferenceWidth)
     {
     }
 
+    /// <summary>Creates a renderer that detects colour support when styling is requested.</summary>
     internal PresentationRenderer(TextWriter writer, bool color)
         : this(writer, color ? AnsiConsole.Create(new()
         {
@@ -47,14 +57,17 @@ internal sealed partial class PresentationRenderer(
     {
     }
 
+    /// <summary>Writes a fresh response using the destination's current width and presentation settings.</summary>
     internal void Write(ComponentDescription[] components) => Write(components, isUpdate: false);
 
+    /// <summary>Renders the supplied descriptions and applies spacing rules for fresh or replacement output.</summary>
     internal void Write(ComponentDescription[] components, bool isUpdate)
     {
         if (components.Length > 0)
             Write(Prepare(components, isUpdate));
     }
 
+    /// <summary>Composes and validates a complete response before the session commits it or writes any rows.</summary>
     internal PreparedOutput Prepare(ComponentDescription[] components, bool isUpdate)
     {
         int width = Math.Max(0, readWidth() ?? StaticLineLayout.ReferenceWidth);
@@ -72,11 +85,13 @@ internal sealed partial class PresentationRenderer(
         return new PreparedOutput(lines, width);
     }
 
+    /// <summary>Emits prepared rows to the destination with styles when supported.</summary>
     internal void Write(PreparedOutput prepared)
     {
         if (prepared.Rows.Length == 0)
             return;
 
+        using var mode = TerminalDestination.BeginWindowsWrite(writer);
         if (UsesStyles)
             console!.Write(new ComposedOutput(prepared.Rows, writer.NewLine));
         else
@@ -346,8 +361,19 @@ internal sealed partial class PresentationRenderer(
 
     private Color TokenColor(string name) => configuration.GetToken(name) switch
     {
-        null or "terminal-default" => Color.Default,
+        null => TerminalTokenColor(name),
+        "terminal-default" => Color.Default,
         { } rgb => ParseRgb(rgb)
+    };
+
+    private static Color TerminalTokenColor(string name) => name switch
+    {
+        "title.foreground" => Color.Cyan,
+        "accent.foreground" => Color.Blue,
+        "success.symbol.foreground" => Color.Green,
+        "warning.symbol.foreground" => Color.Yellow,
+        "failure.symbol.foreground" => Color.Red,
+        _ => Color.Default
     };
 
     private Style TokenStyle(string name) => new(TokenColor(name));
@@ -360,12 +386,14 @@ internal sealed partial class PresentationRenderer(
 
     private sealed class ComposedOutput(Segment[][] lines, string newline) : IRenderable
     {
+        /// <summary>Measures the widest composed line within the requested width.</summary>
         public Measurement Measure(RenderOptions options, int maxWidth)
         {
             int width = lines.Max(line => line.Sum(segment => segment.CellCount()));
             return new Measurement(0, Math.Min(width, maxWidth));
         }
 
+        /// <summary>Returns completed rows as Spectre segments with the destination's line break.</summary>
         public IEnumerable<Segment> Render(RenderOptions options, int maxWidth)
         {
             foreach (var line in lines)
@@ -378,4 +406,7 @@ internal sealed partial class PresentationRenderer(
     }
 }
 
+/// <summary>Stores a validated response together with the width used to compose it.</summary>
+/// <param name="Rows">The ordered segment rows ready to write.</param>
+/// <param name="Width">The destination width in cells measured during preparation.</param>
 internal readonly record struct PreparedOutput(Segment[][] Rows, int Width);

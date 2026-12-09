@@ -23,7 +23,8 @@ internal sealed partial class OutputSession
                 ViewHandle[] selected = isUpdate ? [.. _regionRoots] : [.. _regionRoots, change.RootHandle];
                 var pass = MotionEnabled ? _timed.BeginPass() : null;
                 var region = _renderer.Prepare(change.SnapshotRegion(selected, Projector(pass)), isUpdate: false);
-                if (_repaint.TryReplace(region, _renderer.Write))
+                bool clipToViewport = isUpdate || pass?.Delay is not null || _repaint.IsClipped;
+                if (_repaint.TryReplace(region, _renderer.Write, clipToViewport))
                 {
                     if (!isUpdate)
                         _regionRoots.Add(change.RootHandle);
@@ -38,7 +39,7 @@ internal sealed partial class OutputSession
                 var pass = MotionEnabled ? _timed.BeginPass() : null;
                 ViewHandle[] selected = [change.RootHandle];
                 var response = _renderer.Prepare(change.SnapshotRegion(selected, Projector(pass)), isUpdate: false);
-                if (_repaint.WriteAndOwn(response, _renderer.Write))
+                if (_repaint.WriteAndOwn(response, _renderer.Write, clipToViewport: pass?.Delay is not null))
                 {
                     _regionRoots.Add(change.RootHandle);
                     ContinueAnimation(pass);
@@ -102,9 +103,32 @@ internal sealed partial class OutputSession
         }
     }
 
+    private void FinalizeRegion()
+    {
+        try
+        {
+            if (_repaint is { IsClipped: true } && _regionRoots.Count > 0)
+            {
+                var snapshot = _renderer.Prepare(Placements.SnapshotRegion(_regionRoots), isUpdate: false);
+                _repaint.TryWriteFinal(snapshot, _renderer.Write);
+            }
+        }
+        finally
+        {
+            ForgetRegion();
+        }
+    }
+
     private void RescheduleAfterClose()
     {
-        if (!MotionEnabled || _regionRoots.Count == 0)
+        if (_regionRoots.Count == 0)
+            return;
+        if (_regionRoots.All(root => Placements.EffectiveState(root) != ViewState.Active))
+        {
+            FinalizeRegion();
+            return;
+        }
+        if (!MotionEnabled)
             return;
 
         var pass = _timed.BeginPass();

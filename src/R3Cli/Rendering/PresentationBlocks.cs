@@ -108,7 +108,8 @@ internal sealed partial class PresentationRenderer
         int width = layoutWidth - indentation;
         string? count = section.Fields.TryGetValue("count", out var value) && value is PortableValue.Integer number
             ? FormattableString.Invariant($"{number.Value}. ") : null;
-        foreach (var row in TitleRows(StringField(section, "title"), width, count))
+        var title = TitleRows(StringField(section, "title"), width, count).ToArray();
+        foreach (var row in title)
             yield return AtIndent(row, indentation);
 
         var children = Records(section, "children").ToArray();
@@ -118,7 +119,7 @@ internal sealed partial class PresentationRenderer
             0 or 1 => "─",
             _ => "-"
         };
-        foreach (var row in RuleRows(pattern, width, pattern == "═" ? "=" : "-"))
+        foreach (var row in RuleRows(pattern, HeadingRuleWidth(title, width), pattern == "═" ? "=" : "-"))
             yield return AtIndent(row, indentation);
 
         int childIndent = Math.Min(indentation + 2, Math.Max(0, layoutWidth - 8));
@@ -154,14 +155,18 @@ internal sealed partial class PresentationRenderer
     private IEnumerable<Segment[]> BannerRows(PortableValue.Record banner, int width)
     {
         string pattern = OptionalString(banner, "symbol") ?? "=";
-        var rule = RuleRows(pattern, width, asciiFallback: "=").ToArray();
+        var title = TitleRows(StringField(banner, "title"), width).ToArray();
+        var rule = RuleRows(pattern, HeadingRuleWidth(title, width), asciiFallback: "=").ToArray();
         foreach (var row in rule)
             yield return row;
-        foreach (var row in TitleRows(StringField(banner, "title"), width))
+        foreach (var row in title)
             yield return row;
         foreach (var row in rule)
             yield return row;
     }
+
+    private static int HeadingRuleWidth(Segment[][] title, int availableWidth) =>
+        Math.Min(availableWidth, 4 + title.Select(row => row.Sum(part => part.CellCount())).DefaultIfEmpty().Max());
 
     private IEnumerable<Segment[]> LiteralRows(PortableValue.Record block, int width)
     {

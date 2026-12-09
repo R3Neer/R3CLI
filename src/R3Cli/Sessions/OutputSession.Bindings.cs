@@ -6,6 +6,55 @@ internal sealed partial class OutputSession
     private readonly HashSet<ViewHandle> _pendingBindings = new(ReferenceEqualityComparer.Instance);
     private bool _bindingWorkerQueued;
 
+    /// <summary>Reads the committed owners of active bindings for the local bridge.</summary>
+    internal (ViewHandle Owner, IBoundComponent Binding)[] ActiveBindings()
+    {
+        lock (_gate)
+            return [.. Placements.ActiveBindings()];
+    }
+
+    /// <summary>Publishes a batch of remote changes together after writing its staged snapshots.</summary>
+    internal void RefreshBoundBatch(IEnumerable<ViewHandle> owners)
+    {
+        lock (_gate)
+        {
+            CheckPlacementAllowed();
+            _changingPlacement = true;
+            try
+            {
+                var change = Placements.PrepareBindingRefresh(owners);
+                if (!change.Roots.Any())
+                    return;
+
+                if (_repaint is not null && change.Roots.All(_regionRoots.Contains))
+                {
+                    var pass = MotionEnabled ? _timed.BeginPass() : null;
+                    var region = _renderer.Prepare(change.SnapshotRegion(_regionRoots, Projector(pass)), isUpdate: false);
+                    if (_repaint.TryReplace(region, _renderer.Write))
+                    {
+                        change.Commit();
+                        ContinueAnimation(pass);
+                        return;
+                    }
+                }
+
+                var stable = _renderer.Prepare(change.StableSnapshot(), isUpdate: true);
+                if (_repaint is null)
+                    _renderer.Write(stable);
+                else
+                {
+                    ForgetRegion();
+                    _repaint.WriteStable(() => _renderer.Write(stable));
+                }
+                change.Commit();
+            }
+            finally
+            {
+                _changingPlacement = false;
+            }
+        }
+    }
+
     private void ReconcileSubscriptions()
     {
         var active = Placements.ActiveBindings().ToHashSet();

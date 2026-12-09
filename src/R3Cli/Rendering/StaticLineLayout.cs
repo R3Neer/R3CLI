@@ -5,13 +5,17 @@ using Spectre.Console.Rendering;
 
 namespace R3Cli.Rendering;
 
+/// <summary>Measures graphemes and wraps logical lines in terminal cells.</summary>
 internal static class StaticLineLayout
 {
+    /// <summary>Defines the composition width used when the destination does not report one.</summary>
     internal const int ReferenceWidth = 80;
 
+    /// <summary>Splits plain styled text into measurable graphemes for the available width.</summary>
     internal static IEnumerable<Glyph> Text(string text, Style style, int availableWidth = ReferenceWidth) =>
         Text([new Segment(text, style)], availableWidth);
 
+    /// <summary>Combines styled fragments into graphemes without breaking a text element at a style boundary.</summary>
     internal static IEnumerable<Glyph> Text(IReadOnlyList<Segment> fragments, int availableWidth = ReferenceWidth)
     {
         var elements = StringInfo.GetTextElementEnumerator(string.Concat(fragments.Select(fragment => fragment.Text)));
@@ -44,6 +48,7 @@ internal static class StaticLineLayout
         }
     }
 
+    /// <summary>Repeats whole visible graphemes and optionally fills the remainder with spaces.</summary>
     internal static IEnumerable<Glyph> Fill(string pattern, int width, Style style, bool padRemainder)
     {
         TextValidation.RequireUnicode(pattern);
@@ -71,8 +76,10 @@ internal static class StaticLineLayout
             yield return new Glyph(" ", style, 1, false);
     }
 
+    /// <summary>Measures text width in terminal cells.</summary>
     internal static int Cells(string text) => new Segment(text, Style.Plain).CellCount();
 
+    /// <summary>Wraps and aligns logical glyphs, applying indentation for the initial and continuation lines.</summary>
     internal static IEnumerable<Segment[]> Wrap(
         List<Glyph> logical, string alignment, int continuationIndent = 0, int initialIndent = 0, int availableWidth = ReferenceWidth)
     {
@@ -175,5 +182,11 @@ internal static class StaticLineLayout
         index > start && index < end - 1 && glyphs[index].CanBreak
             && glyphs[index - 1].Text != " " && glyphs[index + 1].Text != " ";
 
+    /// <summary>Stores one logical rendering unit and its width and break information.</summary>
+    /// <param name="Text">The grapheme, escape text or fill unit to render.</param>
+    /// <param name="Style">The style applied to the glyph.</param>
+    /// <param name="Cells">The number of terminal cells occupied by the glyph.</param>
+    /// <param name="CanBreak">Whether the glyph offers a natural wrap point.</param>
+    /// <param name="PreferredSpan">A span measured in cells that should stay together when it fits.</param>
     internal readonly record struct Glyph(string Text, Style Style, int Cells, bool CanBreak, int PreferredSpan = 0);
 }

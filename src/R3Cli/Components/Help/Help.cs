@@ -83,14 +83,17 @@ public sealed class Help : IComponent
     /// <inheritdoc />
     public ComponentDescription ToDescription() => DescribeWithSections(ContentCapture.Describe(_sections));
 
+    /// <summary>Builds the help description from the page introduction and supplied snapshots of the sections.</summary>
     internal ComponentDescription DescribeWithSections(PortableValue.Sequence sections) =>
         _showDescription && Description.Length != 0
             ? R3Cli.Description.Create("help", ("sections", sections), ("description", new PortableValue.Text(Description)))
             : R3Cli.Description.Create("help", ("sections", sections));
 
+    /// <summary>Creates the validation error shared by section selection and configuration operations.</summary>
     internal static ArgumentException UnknownSection(string id, IEnumerable<HelpSection> sections) =>
         new($"Unknown or unavailable help section '{id}'. Available sections: {string.Join(", ", sections.Select(section => section.Id))}.");
 
+    /// <summary>Rejects banners anywhere in an authored help section because help has its own layout.</summary>
     internal static void RejectBanners(IEnumerable<IComponent> content)
     {
         foreach (var component in content)
@@ -136,12 +139,14 @@ public abstract class HelpSection : Section
     /// <summary>Gets the identifier used for section filtering and insertion.</summary>
     public string Id { get; }
 
+    /// <summary>Validates that a section identifier is suitable for addressing it within a help page.</summary>
     internal static void ValidateId(string id)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ContentCapture.RequireSingleLine(id, nameof(id));
     }
 
+    /// <inheritdoc />
     internal sealed override ComponentDescription DescribeWithChildren(PortableValue.Sequence children)
     {
         var section = base.DescribeWithChildren(children);
@@ -153,6 +158,7 @@ public abstract class HelpSection : Section
 /// <summary>Presents the usage forms of a command.</summary>
 public sealed class UsageSection : HelpSection
 {
+    /// <summary>Identifies the section that explains command syntax.</summary>
     internal const string Identifier = "usage";
 
     /// <summary>Creates this help section with its standard title and identifier.</summary>
@@ -167,6 +173,7 @@ public sealed class UsageSection : HelpSection
 /// <summary>Lists the available subcommands and their descriptions.</summary>
 public sealed class SubcommandsSection : HelpSection
 {
+    /// <summary>Identifies the section that lists child commands.</summary>
     internal const string Identifier = "subcommands";
 
     /// <summary>Creates this help section with its standard title and identifier.</summary>
@@ -181,6 +188,7 @@ public sealed class SubcommandsSection : HelpSection
 /// <summary>Describes the command's positional parameters.</summary>
 public sealed class ParametersSection : HelpSection
 {
+    /// <summary>Identifies the section that describes positional parameters.</summary>
     internal const string Identifier = "parameters";
 
     /// <summary>Creates this help section with its standard title and identifier.</summary>
@@ -195,6 +203,7 @@ public sealed class ParametersSection : HelpSection
 /// <summary>Describes the command's named options.</summary>
 public sealed class OptionsSection : HelpSection
 {
+    /// <summary>Identifies the section that describes named options.</summary>
     internal const string Identifier = "options";
 
     /// <summary>Creates this help section with its standard title and identifier.</summary>
@@ -209,6 +218,7 @@ public sealed class OptionsSection : HelpSection
 /// <summary>Presents representative invocations and their results.</summary>
 public sealed class ExamplesSection : HelpSection
 {
+    /// <summary>Identifies the section that shows representative invocations.</summary>
     internal const string Identifier = "examples";
 
     /// <summary>Creates this help section with its standard title and identifier.</summary>
@@ -223,6 +233,7 @@ public sealed class ExamplesSection : HelpSection
 /// <summary>Describes standard input, output and error streams.</summary>
 public sealed class InputOutputSection : HelpSection
 {
+    /// <summary>Identifies the section that describes supported input and output.</summary>
     internal const string Identifier = "io";
 
     /// <summary>Creates this help section with its standard title and identifier.</summary>
@@ -237,6 +248,7 @@ public sealed class InputOutputSection : HelpSection
 /// <summary>Presents supplementary information about a command.</summary>
 public sealed class NotesSection : HelpSection
 {
+    /// <summary>Identifies the section that provides supplementary information.</summary>
     internal const string Identifier = "notes";
 
     /// <summary>Creates this help section with its standard title and identifier.</summary>

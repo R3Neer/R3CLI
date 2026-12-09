@@ -14,7 +14,7 @@ internal static class ReportPresentation
         {
             new("File", field: "path"),
             new("Size", field: "size", alignment: Alignment.Right),
-            new("Status", field: "kind", presentation: value => StatusText((string)value!))
+            Column.For<string>("Status", field: "kind", presentation: value => StatusText(value))
         };
         var table = new Table(columns, report.Files.Select(file => Row.FromFields(ReportData.FileFields(file))));
 

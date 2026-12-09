@@ -3,7 +3,8 @@ using R3Cli;
 
 namespace R3Cli.Bridge;
 
-internal sealed class ProtocolSession(TextReader input, TextWriter output, OutputConfiguration configuration)
+internal sealed class ProtocolSession(TextReader input, TextWriter output,
+    Func<OutputScope> openOutput)
 {
     private readonly Dictionary<string, MountedHandle> _handles = new(StringComparer.Ordinal);
     private readonly HashSet<long> _requestIds = [];
@@ -76,7 +77,23 @@ internal sealed class ProtocolSession(TextReader input, TextWriter output, Outpu
             if (destination.ValueKind != JsonValueKind.String || destination.GetString() != "stderr")
                 throw new RequestError("Protocol.InvalidRequest", "The session destination must be stderr.", "/output");
 
-            _scope = Output.UseAdapter(StandardChannel.Stderr, configuration);
+            try
+            {
+                _scope = openOutput();
+            }
+            catch (OutputConfigurationException error)
+            {
+                throw new RequestError("Configuration.Invalid", error.Message);
+            }
+            catch (ArgumentException error)
+            {
+                throw new RequestError("Configuration.Invalid", error.Message);
+            }
+
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                throw new RequestError("Output.Invalid", error.Message);
+            }
             Reply(id, operation);
             return;
         }

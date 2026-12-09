@@ -21,6 +21,15 @@ public sealed class OutputConfiguration
     /// <summary>Gets the built-in output preferences used without a configuration file.</summary>
     public static OutputConfiguration Default { get; } = new(new Preferences());
 
+    /// <summary>Loads the TOML file selected by the process's R3CLI_CONFIG variable.</summary>
+    /// <returns>The selected configuration, or <see cref="Default"/> when the variable is unset or blank.</returns>
+    /// <exception cref="OutputConfigurationException">The selected file cannot be read or its contents are invalid.</exception>
+    public static OutputConfiguration FromEnvironment()
+    {
+        string? path = Environment.GetEnvironmentVariable("R3CLI_CONFIG");
+        return string.IsNullOrWhiteSpace(path) ? Default : Load(path);
+    }
+
     /// <summary>Loads and validates output preferences from a TOML file.</summary>
     /// <remarks>The built-in preferences supply any keys omitted from the file.</remarks>
     /// <param name="path">The path to the TOML configuration file.</param>
@@ -97,16 +106,26 @@ public sealed class OutputConfiguration
         return ReferenceEquals(_theme, selected) ? this : new OutputConfiguration(_preferences, selected);
     }
 
+    /// <summary>Gets the policy for enabling terminal colours.</summary>
     internal string Colour => _preferences.Colour;
+    /// <summary>Gets the preference for Unicode or ASCII presentation.</summary>
     internal string Characters => _preferences.Characters;
+    /// <summary>Gets the policy for live motion and terminal redraws.</summary>
     internal string Motion => _preferences.Motion;
+    /// <summary>Gets the chosen background for the painted region.</summary>
     internal string Background => _preferences.Background;
+    /// <summary>Gets the default alignment for ordinary text.</summary>
     internal string TextAlignment => _preferences.TextAlignment;
+    /// <summary>Gets the default alignment for table column headers.</summary>
     internal string HeaderAlignment => _preferences.HeaderAlignment;
+    /// <summary>Indicates whether multiline replies receive surrounding spacing.</summary>
     internal bool MultilineSpacing => _preferences.MultilineSpacing;
+    /// <summary>Gets the delay before automatic activity starts, or null when it is disabled.</summary>
     internal long? AutoActivityAfterMs => _preferences.AutoActivityAfterMs;
+    /// <summary>Gets the selected theme's reference background, or null for a terminal-default theme.</summary>
     internal string? ThemeBackground => _theme?.ReferenceBackground;
 
+    /// <summary>Resolves a token through explicit overrides, the selected palette or terminal defaults.</summary>
     internal string? GetToken(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -117,6 +136,7 @@ public sealed class OutputConfiguration
         return _theme?.Tokens[name];
     }
 
+    /// <summary>Gets the configured table cell alignment for the captured column category.</summary>
     internal string AlignmentFor(TableColumnCategory category) => category switch
     {
         TableColumnCategory.Number => _preferences.CellAlignment.Number,
@@ -131,16 +151,27 @@ public sealed class OutputConfiguration
 
     private sealed class Preferences
     {
+        /// <summary>Indicates whether the caller chose the palette instead of relying on terminal matching.</summary>
         internal bool ThemeIsExplicit { get; init; }
+        /// <summary>Stores the background policy selected for the rendered region.</summary>
         internal string Background { get; init; } = "terminal";
+        /// <summary>Stores the preference for terminal colour.</summary>
         internal string Colour { get; init; } = "auto";
+        /// <summary>Stores the repertoire used to select Unicode or ASCII glyphs.</summary>
         internal string Characters { get; init; } = "auto";
+        /// <summary>Stores the preference for live animation and redraws.</summary>
         internal string Motion { get; init; } = "auto";
+        /// <summary>Stores whether multiline output receives surrounding spacing.</summary>
         internal bool MultilineSpacing { get; init; } = true;
+        /// <summary>Stores the automatic activity threshold, or null when activity is disabled.</summary>
         internal long? AutoActivityAfterMs { get; init; } = 500;
+        /// <summary>Stores the fallback alignment for ordinary text.</summary>
         internal string TextAlignment { get; init; } = "left";
+        /// <summary>Stores the fallback alignment for table headings.</summary>
         internal string HeaderAlignment { get; init; } = "center";
+        /// <summary>Stores alignment preferences for each classified table column.</summary>
         internal TableAlignment CellAlignment { get; init; } = new("right", "left", "left", "left", "left", "left", "left");
+        /// <summary>Stores explicit token choices that override palette defaults.</summary>
         internal ImmutableDictionary<string, string> Overrides { get; init; } = ImmutableDictionary<string, string>.Empty;
     }
 
@@ -152,6 +183,7 @@ public sealed class OutputConfiguration
         private static readonly TomlTable Empty = new();
         private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
+        /// <summary>Reads the configuration file as strict UTF-8 TOML and wraps parsing or file access errors.</summary>
         internal TomlTable Read()
         {
             try
@@ -164,6 +196,7 @@ public sealed class OutputConfiguration
             }
         }
 
+        /// <summary>Rejects settings outside the accepted keys for the named section.</summary>
         internal void CheckKeys(TomlTable table, string prefix, params string[] allowed)
         {
             foreach (string key in table.Keys)
@@ -173,6 +206,7 @@ public sealed class OutputConfiguration
             }
         }
 
+        /// <summary>Returns a named table or an empty table when the setting is absent.</summary>
         internal TomlTable Table(TomlTable parent, string name, string prefix)
         {
             if (!parent.TryGetValue(name, out var value))
@@ -180,6 +214,7 @@ public sealed class OutputConfiguration
             return value as TomlTable ?? throw Invalid(Qualified(prefix, name), "expected a table.");
         }
 
+        /// <summary>Reads one of the allowed values, using the fallback when the setting is absent.</summary>
         internal string Choice(TomlTable table, string key, string prefix, string fallback, params string[] alternatives)
         {
             if (!table.TryGetValue(key, out var value))
@@ -189,6 +224,7 @@ public sealed class OutputConfiguration
             throw Invalid(Qualified(prefix, key), $"expected one of {string.Join(", ", alternatives.Prepend(fallback))}.");
         }
 
+        /// <summary>Reads a Boolean setting or its default if absent.</summary>
         internal bool Boolean(TomlTable table, string key, string prefix, bool fallback)
         {
             if (!table.TryGetValue(key, out var value))
@@ -196,6 +232,7 @@ public sealed class OutputConfiguration
             return value is bool flag ? flag : throw Invalid(Qualified(prefix, key), "expected a Boolean.");
         }
 
+        /// <summary>Reads a nonnegative activity delay and converts false into a disabled threshold.</summary>
         internal long? ActivityDelay(TomlTable output)
         {
             if (!output.TryGetValue("auto-activity-after-ms", out var value))
@@ -208,10 +245,12 @@ public sealed class OutputConfiguration
             };
         }
 
+        /// <summary>Reads a table alignment supported for the named semantic category.</summary>
         internal string CellAlignment(TomlTable table, string key, string fallback) =>
             fallback == "right" ? Choice(table, key, "presentation.table.alignment", fallback, "left", "center")
                 : Choice(table, key, "presentation.table.alignment", fallback, "center", "right");
 
+        /// <summary>Validates token values and normalizes RGB colours for palette resolution.</summary>
         internal ImmutableDictionary<string, string> Tokens(TomlTable table)
         {
             var tokens = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
@@ -229,6 +268,7 @@ public sealed class OutputConfiguration
             return tokens.ToImmutable();
         }
 
+        /// <summary>Creates an error that identifies the setting and configuration file.</summary>
         internal OutputConfigurationException Invalid(string key, string reason) => new(path, key, reason);
 
         private static string Qualified(string prefix, string key) => prefix.Length == 0 ? key : $"{prefix}.{key}";
@@ -238,6 +278,7 @@ public sealed class OutputConfiguration
 /// <summary>Reports the location and cause of invalid output preferences.</summary>
 public sealed class OutputConfigurationException : FormatException
 {
+    /// <summary>Records the configuration path, optional setting key and original validation failure.</summary>
     internal OutputConfigurationException(string path, string? key, string reason, Exception? inner = null)
         : base(key is null ? $"{path}: {reason}" : $"{path}: {key}: {reason}", inner)
     {

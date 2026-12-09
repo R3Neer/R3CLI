@@ -13,7 +13,7 @@ public sealed class Title : TextBase
     }
 
     /// <inheritdoc />
-    protected override string Kind => "title";
+    private protected override string Kind => "title";
 }
 
 /// <summary>Groups components under a heading, with the layout level derived from nesting.</summary>
@@ -68,6 +68,7 @@ public class Section : IComponent
     /// <summary>Gets the child components in presentation order.</summary>
     public IReadOnlyList<IComponent> Children => _children;
 
+    /// <summary>Creates a shallow copy of the section with the supplied children appended, preserving the original subtype.</summary>
     internal Section AppendChildren(ImmutableArray<IComponent> children)
     {
         var copy = (Section)MemberwiseClone();
@@ -78,6 +79,7 @@ public class Section : IComponent
     /// <inheritdoc />
     public virtual ComponentDescription ToDescription() => DescribeWithChildren(ContentCapture.Describe(_children));
 
+    /// <summary>Builds the section description from its title, optional count and supplied child descriptions.</summary>
     internal virtual ComponentDescription DescribeWithChildren(PortableValue.Sequence children)
     {
         var title = new PortableValue.Text(Title);

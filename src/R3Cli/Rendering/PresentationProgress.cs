@@ -131,9 +131,10 @@ internal sealed partial class PresentationRenderer
 
     private IEnumerable<Segment[]> StagesRows(PortableValue.Record group, int width, int depth)
     {
-        foreach (var row in TitleRows(StringField(group, "title"), width))
+        var title = TitleRows(StringField(group, "title"), width).ToArray();
+        foreach (var row in title)
             yield return row;
-        foreach (var row in RuleRows(depth <= 1 ? "─" : "-", width))
+        foreach (var row in RuleRows(depth <= 1 ? "─" : "-", HeadingRuleWidth(title, width)))
             yield return row;
 
         int childIndent = Math.Min(2, Math.Max(0, width - 8));

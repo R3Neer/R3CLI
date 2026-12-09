@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 using R3Cli;
+using R3Cli.Configuration;
 
 namespace R3Cli.Bridge;
 
@@ -9,15 +10,76 @@ internal static partial class PresentationInput
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    internal static ComponentDescription Read(JsonElement document)
+    internal static ComponentDescription Read(JsonElement document, JsonElement? tableColumnCategories = null)
     {
         CheckFields(document, ["version", "component"]);
         if (document.GetProperty("version").GetInt32() != 1)
             throw new ArgumentException("Unsupported presentation version.");
 
         var record = ReadComponent(document.GetProperty("component"), Placement.Block);
+        if (tableColumnCategories is { } hints)
+            AttachTableColumnCategories(record, hints);
         string kind = ((PortableValue.Text)record.Fields["kind"]).Value;
         return new(kind, new(record.Fields.Remove("kind")));
+    }
+
+    /// <summary>Reads a diagnostic in the task completion request.</summary>
+    internal static ComponentDescription ReadDiagnostic(JsonElement value)
+    {
+        var record = ReadComponent(value, Placement.Diagnostic);
+        return new("diagnostic", new(record.Fields.Remove("kind")));
+    }
+
+    private static void AttachTableColumnCategories(PortableValue.Record root, JsonElement hints)
+    {
+        if (hints.ValueKind != JsonValueKind.Array)
+            throw new ArgumentException("Expected an array of table column categories.");
+        var seen = new HashSet<PortableValue.Record>(ReferenceEqualityComparer.Instance);
+        foreach (var hint in hints.EnumerateArray())
+        {
+            CheckFields(hint, ["path", "columns"]);
+            PortableValue node = root;
+            var path = hint.GetProperty("path");
+            var columns = hint.GetProperty("columns");
+            if (path.ValueKind != JsonValueKind.Array || columns.ValueKind != JsonValueKind.Array)
+                throw new ArgumentException("Expected arrays for the table path and column categories.");
+
+            foreach (var part in path.EnumerateArray())
+                node = (node, part.ValueKind) switch
+                {
+                    (PortableValue.Record record, JsonValueKind.String)
+                        when record.Fields.TryGetValue(part.GetString()!, out var child) => child,
+                    (PortableValue.Sequence sequence, JsonValueKind.Number)
+                        when part.TryGetInt32(out int index) && index >= 0 && index < sequence.Items.Length
+                            => sequence.Items[index],
+                    _ => throw new ArgumentException("The column category path does not identify a table.")
+                };
+
+            if (node is not PortableValue.Record table
+                || !table.Fields.TryGetValue("kind", out var kind) || kind is not PortableValue.Text { Value: "table" }
+                || !table.Fields.TryGetValue("columns", out var value) || value is not PortableValue.Sequence definitions
+                || columns.GetArrayLength() != definitions.Items.Length || !seen.Add(table))
+                throw new ArgumentException("Column categories must identify a distinct table and match its column count.");
+
+            int columnIndex = 0;
+            foreach (var category in columns.EnumerateArray())
+            {
+                if (category.ValueKind != JsonValueKind.String)
+                    throw new ArgumentException("Expected a table column category.");
+                var selected = category.GetString() switch
+                {
+                    "other" => TableColumnCategory.Other,
+                    "number" => TableColumnCategory.Number,
+                    "text" => TableColumnCategory.Text,
+                    "boolean" => TableColumnCategory.Boolean,
+                    "date-time" => TableColumnCategory.DateTime,
+                    "duration" => TableColumnCategory.Duration,
+                    "mixed" => TableColumnCategory.Mixed,
+                    _ => throw new ArgumentException("Unknown table column category.")
+                };
+                TableColumnAlignment.Register((PortableValue.Record)definitions.Items[columnIndex++], selected);
+            }
+        }
     }
 
     private static PortableValue.Record ReadComponent(JsonElement component, Placement placement)
@@ -298,7 +360,7 @@ internal static partial class PresentationInput
         fields.Add("alignment", new PortableValue.Text(alignment));
     }
 
-    private static void CheckFields(JsonElement element, string[] required, string[]? optional = null)
+    internal static void CheckFields(JsonElement element, string[] required, string[]? optional = null)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in element.EnumerateObject())

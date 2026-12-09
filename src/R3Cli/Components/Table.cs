@@ -14,6 +14,7 @@ public sealed class Row
     /// <param name="values">The cell values in positional order.</param>
     public Row(params IEnumerable<object?> values) : this(values, null) { }
 
+    /// <summary>Captures positional cell values and retains the original source object when supplied.</summary>
     internal Row(IEnumerable<object?> values, object? source)
     {
         ArgumentNullException.ThrowIfNull(values);
@@ -153,6 +154,7 @@ public sealed class Column
     /// <summary>Gets the cell alignment, which can inherit the configured default.</summary>
     public Alignment Alignment { get; }
 
+    /// <summary>Reads the original cell selected by this column from the captured row.</summary>
     internal object? Select(Row row) => Index is int index ? row[index] : row[Field!];
 }
 
@@ -345,6 +347,10 @@ public sealed class Table : IComponent
     }
 }
 
+/// <summary>Keeps a table's presentation snapshot and the associated source rows and column definitions.</summary>
+/// <param name="Rows">The ordered source rows, including fields omitted from display.</param>
+/// <param name="Columns">The column definitions used when selecting and presenting cells.</param>
+/// <param name="Description">The finished visual description of the table.</param>
 internal readonly record struct CapturedTable(
     ImmutableArray<Row> Rows,
     ImmutableArray<Column> Columns,

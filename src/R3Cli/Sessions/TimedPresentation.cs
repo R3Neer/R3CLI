@@ -3,6 +3,8 @@ using System.Runtime.CompilerServices;
 
 namespace R3Cli.Sessions;
 
+/// <summary>Projects timed components into a render pass and tracks committed frame state.</summary>
+/// <param name="clock">The time source used to advance animation frames.</param>
 internal sealed class TimedPresentation(TimeProvider clock)
 {
     private static readonly PortableValue.Record DefaultSpinner = new Spinner().ToDescription().Fields;
@@ -10,14 +12,17 @@ internal sealed class TimedPresentation(TimeProvider clock)
     private Dictionary<PlacementKey, FrameState> _committed = new(PlacementKeyComparer.Instance);
     private long _revision;
 
+    /// <summary>Starts a pass from the currently committed animation state.</summary>
     internal Pass BeginPass() => new(this);
 
+    /// <summary>Clears committed animation state when the output region is abandoned.</summary>
     internal void Reset()
     {
         _committed = new(PlacementKeyComparer.Instance);
         _revision++;
     }
 
+    /// <summary>Captures one time instant and projects frames before a repaint is committed.</summary>
     internal sealed class Pass
     {
         private readonly TimedPresentation _owner;
@@ -28,6 +33,7 @@ internal sealed class TimedPresentation(TimeProvider clock)
         private bool _finished;
         private TimeSpan? _delayFromPass;
 
+        /// <summary>Snapshots the owner's current time, state and revision for this pass.</summary>
         internal Pass(TimedPresentation owner)
         {
             _owner = owner;
@@ -36,6 +42,7 @@ internal sealed class TimedPresentation(TimeProvider clock)
             _previous = owner._committed;
         }
 
+        /// <summary>Gets the remaining time until the earliest active frame change, or null when no timer is needed.</summary>
         internal TimeSpan? Delay
         {
             get
@@ -47,8 +54,10 @@ internal sealed class TimedPresentation(TimeProvider clock)
                 return TimeSpan.FromTicks(Math.Max(0, delay.Ticks - elapsed));
             }
         }
+        /// <summary>Indicates whether this pass selected a different frame from the committed one.</summary>
         internal bool Changed { get; private set; }
 
+        /// <summary>Projects a view description using the frames selected for this pass.</summary>
         internal ComponentDescription Project(ViewHandle owner, ComponentDescription original, bool active)
         {
             if (_finished)
@@ -60,6 +69,7 @@ internal sealed class TimedPresentation(TimeProvider clock)
             return ReferenceEquals(fields, original.Fields) ? original : original with { Fields = fields };
         }
 
+        /// <summary>Publishes the projected state when the pass still belongs to the current revision.</summary>
         internal void Commit()
         {
             if (_finished)
@@ -179,11 +189,14 @@ internal sealed class TimedPresentation(TimeProvider clock)
 
     private sealed class PlacementKeyComparer : IEqualityComparer<PlacementKey>
     {
+        /// <summary>Gets the shared identity comparer for animation placements.</summary>
         internal static readonly PlacementKeyComparer Instance = new();
 
+        /// <summary>Checks that both placements use the same mounted handle and captured fields.</summary>
         public bool Equals(PlacementKey left, PlacementKey right) =>
             ReferenceEquals(left.Owner, right.Owner) && ReferenceEquals(left.Fields, right.Fields);
 
+        /// <summary>Hashes the handle and captured fields by reference identity.</summary>
         public int GetHashCode(PlacementKey key) =>
             HashCode.Combine(RuntimeHelpers.GetHashCode(key.Owner), RuntimeHelpers.GetHashCode(key.Fields));
     }

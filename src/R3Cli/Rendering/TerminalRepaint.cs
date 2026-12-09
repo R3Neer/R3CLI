@@ -2,6 +2,8 @@ using static R3Cli.Rendering.TerminalDestination;
 
 namespace R3Cli.Rendering;
 
+/// <summary>Tracks and safely replaces a Windows console region while it still belongs to this output session.</summary>
+/// <param name="channel">The terminal channel whose console buffer is checked for ownership.</param>
 internal sealed class TerminalRepaint(StandardChannel channel)
 {
     private const int MaxOwnedCells = 1_000_000;
@@ -11,26 +13,36 @@ internal sealed class TerminalRepaint(StandardChannel channel)
     private static ITimer? _wakeup;
     private static long _generation;
 
-    internal bool WriteAndOwn(PreparedOutput prepared, Action<PreparedOutput> emit)
+    /// <summary>Writes the response and returns whether this session owns the resulting terminal region.</summary>
+    internal bool WriteAndOwn(PreparedOutput prepared, Action<PreparedOutput> emit, bool clipToViewport = false)
     {
         lock (Gate)
         {
             LoseOwnership();
-            int rows = prepared.Rows.Length;
-            bool canOwn = TryReadConsole(channel, out var before)
-                && before.X == 0 && Fits(before.Layout, before.Y, rows, prepared.Width)
-                && AreaIsBlank(before.Layout, before.Y, rows)
+            bool hasConsole = TryReadConsole(channel, out var before);
+            var visible = hasConsole && clipToViewport ? Clip(prepared, before.Layout) : prepared;
+            int rows = visible.Rows.Length;
+            bool canOwn = hasConsole && before.X == 0 && Fits(before.Layout, before.Y, rows, prepared.Width)
+                && AreaBelowIsBlank(before, rows)
                 && HasState(before);
 
-            emit(prepared);
+            emit(canOwn ? visible : prepared);
 
             if (canOwn)
-                CaptureOwnership(before.Layout, before.Y, rows);
+                CaptureOwnership(before, rows, clipped: rows < prepared.Rows.Length);
             return _current?.Owner == this;
         }
     }
 
-    internal bool TryReplace(PreparedOutput prepared, Action<PreparedOutput> emit)
+    /// <summary>Replaces the current region only while its cursor, layout and original cells still match.</summary>
+    internal bool TryReplace(PreparedOutput prepared, Action<PreparedOutput> emit, bool clipToViewport = true) =>
+        TryRewrite(prepared, emit, clipToViewport, finalize: false);
+
+    /// <summary>Replaces a clipped preview with its full snapshot and releases the region.</summary>
+    internal bool TryWriteFinal(PreparedOutput prepared, Action<PreparedOutput> emit) =>
+        TryRewrite(prepared, emit, clipToViewport: false, finalize: true);
+
+    private bool TryRewrite(PreparedOutput prepared, Action<PreparedOutput> emit, bool clipToViewport, bool finalize)
     {
         lock (Gate)
         {
@@ -38,15 +50,17 @@ internal sealed class TerminalRepaint(StandardChannel channel)
                 return false;
 
             LoseOwnership();
-            int rows = prepared.Rows.Length;
-            if (!Fits(old.Layout, old.Top, rows, prepared.Width)
+            var visible = clipToViewport ? Clip(prepared, old.Layout) : prepared;
+            int rows = visible.Rows.Length;
+            int rowsToOwn = finalize ? old.Rows : rows;
+            if (!Fits(old.Layout, old.Top, rowsToOwn, prepared.Width)
                 || !HasState(old.End)
                 || !TryReadCells(old.Layout, old.Top, old.Rows, out var current)
                 || !current.AsSpan().SequenceEqual(old.Cells))
                 return false;
 
             if (rows > old.Rows
-                && !AreaIsBlank(old.Layout, old.End.Y, rows - old.Rows))
+                && !AreaBelowIsBlank(old.End, rows - old.Rows))
                 return false;
 
             var anchor = new ConsoleState(old.Layout, 0, old.Top);
@@ -63,12 +77,14 @@ internal sealed class TerminalRepaint(StandardChannel channel)
             }
 
             // Once emitted, report success even if a concurrent terminal change prevents retaining ownership.
-            emit(prepared);
-            CaptureOwnership(old.Layout, old.Top, rows);
+            emit(visible);
+            if (!finalize)
+                CaptureOwnership(anchor, rows, clipped: rows < prepared.Rows.Length);
             return true;
         }
     }
 
+    /// <summary>Releases any reserved repaint region and writes the stable response under the terminal lock.</summary>
     internal void WriteStable(Action emit)
     {
         lock (Gate)
@@ -78,6 +94,7 @@ internal sealed class TerminalRepaint(StandardChannel channel)
         }
     }
 
+    /// <summary>Releases the region and cancels animation only if they belong to this session.</summary>
     internal void Relinquish()
     {
         lock (Gate)
@@ -87,6 +104,7 @@ internal sealed class TerminalRepaint(StandardChannel channel)
         }
     }
 
+    /// <summary>Gets whether this session holds the active repaint region.</summary>
     internal bool IsOwned
     {
         get
@@ -96,6 +114,17 @@ internal sealed class TerminalRepaint(StandardChannel channel)
         }
     }
 
+    /// <summary>Gets whether the owned region currently shows only a preview of its logical content.</summary>
+    internal bool IsClipped
+    {
+        get
+        {
+            lock (Gate)
+                return _current is { Clipped: true } region && region.Owner == this;
+        }
+    }
+
+    /// <summary>Schedules one refresh for the active region and cancels superseded wakeups.</summary>
     internal void Schedule(TimeProvider clock, TimeSpan? delay, Action refresh)
     {
         lock (Gate)
@@ -134,25 +163,46 @@ internal sealed class TerminalRepaint(StandardChannel channel)
         _wakeup = null;
     }
 
-    private void CaptureOwnership(ConsoleLayout layout, short top, int rows)
+    private void CaptureOwnership(ConsoleState start, int rows, bool clipped)
     {
-        var end = new ConsoleState(layout, 0, checked((short)(top + rows)));
-        if (HasState(end) && TryReadCells(layout, top, rows, out var cells) && HasState(end))
-            _current = new Ownership(this, layout, top, rows, end, cells);
+        var layout = start.Layout;
+        int expectedY = Math.Min(start.Y + rows, layout.BufferHeight - 1);
+        short top = checked((short)(expectedY - rows));
+        int scroll = Math.Max(0, expectedY - layout.Bottom);
+        var expectedLayout = layout with
+        {
+            Top = checked((short)(layout.Top + scroll)),
+            Bottom = checked((short)(layout.Bottom + scroll))
+        };
+        var end = new ConsoleState(expectedLayout, 0, checked((short)expectedY));
+        if (top >= expectedLayout.Top && HasState(end)
+            && TryReadCells(expectedLayout, top, rows, out var cells) && HasState(end))
+            _current = new Ownership(this, expectedLayout, top, rows, end, cells, clipped);
     }
 
     private bool HasState(ConsoleState expected) =>
         TryReadConsole(channel, out var actual) && actual == expected;
 
+    private static PreparedOutput Clip(PreparedOutput prepared, ConsoleLayout layout)
+    {
+        int capacity = Math.Min(layout.Bottom - layout.Top, MaxOwnedCells / Math.Max(1, layout.Width));
+        return capacity > 0 && prepared.Rows.Length > capacity
+            ? prepared with { Rows = prepared.Rows[..capacity] }
+            : prepared;
+    }
+
     private static bool Fits(ConsoleLayout layout, int top, int rows, int width) =>
         layout.Left == 0 && layout.Right < layout.BufferWidth
         && layout.Top >= 0 && layout.Bottom < layout.BufferHeight
-        && top >= layout.Top && (long)top + rows <= layout.Bottom
+        && top >= layout.Top && top <= layout.Bottom && rows <= layout.Bottom - layout.Top
         && width > 0 && width == layout.Width && (long)width * rows <= MaxOwnedCells;
 
-    private static bool AreaIsBlank(ConsoleLayout layout, int top, int rows)
+    private static bool AreaBelowIsBlank(ConsoleState start, int rows)
     {
-        if (!TryReadCells(layout, top, rows, out var cells))
+        // A write may scroll at the bottom of the buffer. Check the existing cells it will touch.
+        var layout = start.Layout;
+        int bufferedRows = Math.Min(rows, layout.BufferHeight - start.Y);
+        if (!TryReadCells(layout, start.Y, bufferedRows, out var cells))
             return false;
 
         var blank = new ConsoleCell(' ', layout.Attributes);
@@ -179,5 +229,5 @@ internal sealed class TerminalRepaint(StandardChannel channel)
     }
 
     private sealed record Ownership(
-        TerminalRepaint Owner, ConsoleLayout Layout, short Top, int Rows, ConsoleState End, ConsoleCell[] Cells);
+        TerminalRepaint Owner, ConsoleLayout Layout, short Top, int Rows, ConsoleState End, ConsoleCell[] Cells, bool Clipped);
 }

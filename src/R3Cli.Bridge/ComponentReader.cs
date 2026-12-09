@@ -10,7 +10,8 @@ internal static class ComponentReader
     internal static IComponent Read(JsonElement input) => input.GetProperty("mode").GetString() switch
     {
         "construct" => Construct(input.GetProperty("component")),
-        "description" => new ReplayedComponent(PresentationInput.Read(input.GetProperty("document"))),
+        "description" => new ReplayedComponent(PresentationInput.Read(input.GetProperty("document"),
+            input.TryGetProperty("tableColumnCategories", out var categories) ? categories : null)),
         _ => throw new ArgumentException("Unsupported input mode.")
     };
 

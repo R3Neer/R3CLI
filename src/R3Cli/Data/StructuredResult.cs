@@ -10,14 +10,14 @@ namespace R3Cli;
 /// <param name="Data">The portable result payload.</param>
 /// <param name="Schema">The optional inline or resolved result schema.</param>
 /// <param name="SchemaId">The optional registered schema identifier used on the wire.</param>
-public sealed record StructuredResult(
+internal sealed record StructuredResult(
     PortableValue Data,
     ResultSchema? Schema = null,
     string? SchemaId = null)
 {
     /// <summary>Serializes this result as a version 1 structured result envelope.</summary>
     /// <returns>The encoded result envelope as JSON text.</returns>
-    public string ToJson()
+    internal string ToJson()
     {
         ArgumentNullException.ThrowIfNull(Data);
         if (SchemaId is not null)
@@ -49,7 +49,7 @@ public sealed record StructuredResult(
     /// <param name="resolve">An optional resolver for schema identifiers used by the document.</param>
     /// <returns>The portable data and schema resolved from the document.</returns>
     /// <exception cref="System.Text.Json.JsonException">The document is malformed, the schema cannot be resolved, or the data does not conform to it.</exception>
-    public static StructuredResult FromJson(string json, Func<string, ResultSchema?>? resolve = null)
+    internal static StructuredResult FromJson(string json, Func<string, ResultSchema?>? resolve = null)
     {
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 256 });
         var envelope = document.RootElement;
@@ -85,7 +85,7 @@ public sealed record StructuredResult(
     /// <summary>Captures the original row data of a table, including fields hidden by presentation columns.</summary>
     /// <param name="table">The table whose original row data to export.</param>
     /// <param name="schema">The optional schema that describes the result payload.</param>
-    public static StructuredResult FromTable(Table table, ResultSchema? schema = null)
+    internal static StructuredResult FromTable(Table table, ResultSchema? schema = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ImmutableArray<PortableValue> rows = [.. table.Rows.Select(row =>
@@ -102,7 +102,7 @@ public sealed record StructuredResult(
     /// <summary>Captures each node's structured fields and children in traversal order.</summary>
     /// <param name="tree">The tree whose captured node data to export.</param>
     /// <param name="schema">The optional schema that describes the result payload.</param>
-    public static StructuredResult FromTree(Tree tree, ResultSchema? schema = null)
+    internal static StructuredResult FromTree(Tree tree, ResultSchema? schema = null)
     {
         ArgumentNullException.ThrowIfNull(tree);
         return new(CaptureNode(tree.Root), schema);
@@ -111,7 +111,7 @@ public sealed record StructuredResult(
     /// <summary>Converts a supported .NET value to the portable data model.</summary>
     /// <param name="value">The original value to capture.</param>
     /// <returns>The recursively captured portable value.</returns>
-    public static PortableValue Capture(object? value) => Capture(value, new HashSet<object>(ReferenceEqualityComparer.Instance));
+    internal static PortableValue Capture(object? value) => Capture(value, new HashSet<object>(ReferenceEqualityComparer.Instance));
 
     private static PortableValue.Record CaptureNode(TreeNode node)
     {

@@ -33,6 +33,7 @@ public sealed class State<T>(T value)
         }
     }
 
+    /// <summary>Gets the revision used to detect descriptions captured before the current assignment.</summary>
     internal long Version
     {
         get
@@ -42,6 +43,7 @@ public sealed class State<T>(T value)
         }
     }
 
+    /// <summary>Registers a callback for future assignments and returns a subscription that removes it.</summary>
     internal IDisposable Subscribe(Action invalidate)
     {
         ArgumentNullException.ThrowIfNull(invalidate);
@@ -61,8 +63,10 @@ public sealed class State<T>(T value)
     {
         private Action? _invalidate = invalidate;
 
+        /// <summary>Invokes the callback if its subscription is still active.</summary>
         internal void Notify() => Volatile.Read(ref _invalidate)?.Invoke();
 
+        /// <summary>Disables the callback and unregisters it from the source state.</summary>
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _invalidate, null) is not null)

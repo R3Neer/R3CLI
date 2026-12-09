@@ -1,0 +1,998 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:r3cli:adapter-session:v2",
+  "title": "R3CLI Python adapter session v2",
+  "description": "Startup and session frames for the Python facade and its local C# bridge.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/bootstrap"
+    },
+    {
+      "$ref": "#/$defs/hello"
+    },
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/response"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,128}$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "token": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "bootstrap": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "token": {
+          "$ref": "#/$defs/token"
+        }
+      },
+      "required": [
+        "version",
+        "port",
+        "token"
+      ],
+      "additionalProperties": false
+    },
+    "hello": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "op": {
+          "const": "hello"
+        },
+        "token": {
+          "$ref": "#/$defs/token"
+        }
+      },
+      "required": [
+        "version",
+        "op",
+        "token"
+      ],
+      "additionalProperties": false
+    },
+    "destination": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "stderr",
+                "stdout"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "file"
+            },
+            "path": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "configuration": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/text"
+        },
+        "terminalBackground": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "input": {
+      "$ref": "urn:r3cli:component-input:v1"
+    },
+    "description-input": {
+      "$ref": "urn:r3cli:component-input:v1#/oneOf/1"
+    },
+    "diagnostic": {
+      "$ref": "urn:r3cli:presentation-component:v1#/$defs/diagnostic"
+    },
+    "path": {
+      "type": "array",
+      "minItems": 1,
+      "prefixItems": [
+        {
+          "type": "integer",
+          "minimum": 0
+        }
+      ],
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/text"
+          },
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ]
+      }
+    },
+    "placement": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        }
+      },
+      "required": [
+        "key",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "binding-placement": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "kind": {
+          "enum": [
+            "text",
+            "subtext",
+            "colored-text",
+            "field",
+            "view-content"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "path",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "mounted-view": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "handle": {
+          "$ref": "#/$defs/key"
+        },
+        "kind": {
+          "enum": [
+            "view",
+            "task"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "handle",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "mounted-binding": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "binding": {
+          "$ref": "#/$defs/key"
+        }
+      },
+      "required": [
+        "key",
+        "binding"
+      ],
+      "additionalProperties": false
+    },
+    "changes": {
+      "type": "object",
+      "properties": {
+        "mounted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/mounted-view"
+          },
+          "uniqueItems": true
+        },
+        "attached": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/mounted-binding"
+          },
+          "uniqueItems": true
+        },
+        "closed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/key"
+          },
+          "uniqueItems": true
+        },
+        "removed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/key"
+          },
+          "uniqueItems": true
+        },
+        "detached": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/key"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "mounted",
+        "attached",
+        "closed",
+        "removed",
+        "detached"
+      ],
+      "additionalProperties": false
+    },
+    "binding-update": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/key"
+        },
+        "input": {
+          "$ref": "#/$defs/description-input"
+        }
+      },
+      "required": [
+        "binding",
+        "input"
+      ],
+      "additionalProperties": false
+    },
+    "error-code": {
+      "enum": [
+        "Protocol.InvalidJson",
+        "Protocol.InvalidRequest",
+        "Protocol.UnsupportedVersion",
+        "Protocol.InvalidId",
+        "Session.NotOpen",
+        "Session.AlreadyOpen",
+        "Configuration.Invalid",
+        "Output.Invalid",
+        "Input.Invalid",
+        "Mount.Invalid",
+        "View.Unknown",
+        "View.Closed",
+        "View.Removed",
+        "Task.Expected",
+        "Binding.Unknown",
+        "Binding.Inactive",
+        "Binding.Invalid"
+      ]
+    },
+    "open-request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "op": {
+          "const": "open"
+        },
+        "output": {
+          "$ref": "#/$defs/destination"
+        },
+        "config": {
+          "$ref": "#/$defs/configuration"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "op",
+        "output"
+      ],
+      "additionalProperties": false
+    },
+    "show-request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "op": {
+          "const": "show"
+        },
+        "rootKind": {
+          "enum": [
+            "view",
+            "task"
+          ]
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/input"
+          }
+        },
+        "mounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/placement"
+          },
+          "uniqueItems": true
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/binding-placement"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "op",
+        "rootKind",
+        "inputs"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "rootKind": {
+                "const": "task"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "inputs": {
+                "minItems": 1,
+                "maxItems": 1,
+                "items": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/description-input"
+                    },
+                    {
+                      "properties": {
+                        "document": {
+                          "properties": {
+                            "component": {
+                              "oneOf": [
+                                {
+                                  "$ref": "urn:r3cli:presentation-component:v1#/$defs/activity-display"
+                                },
+                                {
+                                  "$ref": "urn:r3cli:presentation-component:v1#/$defs/progress-display"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "update-request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "op": {
+          "const": "update"
+        },
+        "handle": {
+          "$ref": "#/$defs/key"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/input"
+          }
+        },
+        "mounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/placement"
+          },
+          "uniqueItems": true
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/binding-placement"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "op",
+        "handle",
+        "inputs"
+      ],
+      "additionalProperties": false
+    },
+    "finish-task-request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "op": {
+          "const": "finish-task"
+        },
+        "handle": {
+          "$ref": "#/$defs/key"
+        },
+        "outcome": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "diagnostic": {
+          "$ref": "#/$defs/diagnostic"
+        },
+        "progress": {
+          "$ref": "urn:r3cli:presentation-component:v1#/$defs/task-progress"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "op",
+        "handle",
+        "outcome"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "diagnostic"
+            ]
+          },
+          "then": {
+            "properties": {
+              "outcome": {
+                "const": "failed"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "bind-update-request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "op": {
+          "const": "bind-update"
+        },
+        "updates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/binding-update"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "op",
+        "updates"
+      ],
+      "additionalProperties": false
+    },
+    "close-request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "op": {
+          "const": "close"
+        },
+        "handle": {
+          "$ref": "#/$defs/key"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "op",
+        "handle"
+      ],
+      "additionalProperties": false
+    },
+    "remove-request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "op": {
+          "const": "remove"
+        },
+        "handle": {
+          "$ref": "#/$defs/key"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "op",
+        "handle"
+      ],
+      "additionalProperties": false
+    },
+    "close-session-request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "op": {
+          "const": "close-session"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "open-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "const": "open"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "show-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "const": "show"
+        },
+        "handle": {
+          "$ref": "#/$defs/key"
+        },
+        "changes": {
+          "$ref": "#/$defs/changes"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "op",
+        "handle",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "update-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "const": "update"
+        },
+        "handle": {
+          "$ref": "#/$defs/key"
+        },
+        "changes": {
+          "$ref": "#/$defs/changes"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "op",
+        "handle",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "close-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "const": "close"
+        },
+        "changes": {
+          "$ref": "#/$defs/changes"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "op",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "remove-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "const": "remove"
+        },
+        "changes": {
+          "$ref": "#/$defs/changes"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "op",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "finish-task-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "const": "finish-task"
+        },
+        "changes": {
+          "$ref": "#/$defs/changes"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "op",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "bind-update-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "const": "bind-update"
+        },
+        "changes": {
+          "$ref": "#/$defs/changes"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "op",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "close-session-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "const": "close-session"
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "error-response": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ok": {
+          "const": false
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "$ref": "#/$defs/error-code"
+            },
+            "message": {
+              "$ref": "#/$defs/text"
+            },
+            "fatal": {
+              "type": "boolean"
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^(?:/(?:[^~/]|~[01])*)*$"
+            }
+          },
+          "required": [
+            "code",
+            "message",
+            "fatal"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "version",
+        "id",
+        "ok",
+        "error"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "type": "null"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "error": {
+                "properties": {
+                  "fatal": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "request": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/open-request"
+        },
+        {
+          "$ref": "#/$defs/show-request"
+        },
+        {
+          "$ref": "#/$defs/update-request"
+        },
+        {
+          "$ref": "#/$defs/finish-task-request"
+        },
+        {
+          "$ref": "#/$defs/bind-update-request"
+        },
+        {
+          "$ref": "#/$defs/close-request"
+        },
+        {
+          "$ref": "#/$defs/remove-request"
+        },
+        {
+          "$ref": "#/$defs/close-session-request"
+        }
+      ]
+    },
+    "response": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/open-response"
+        },
+        {
+          "$ref": "#/$defs/show-response"
+        },
+        {
+          "$ref": "#/$defs/update-response"
+        },
+        {
+          "$ref": "#/$defs/close-response"
+        },
+        {
+          "$ref": "#/$defs/remove-response"
+        },
+        {
+          "$ref": "#/$defs/finish-task-response"
+        },
+        {
+          "$ref": "#/$defs/bind-update-response"
+        },
+        {
+          "$ref": "#/$defs/close-session-response"
+        },
+        {
+          "$ref": "#/$defs/error-response"
+        }
+      ]
+    }
+  }
+}

@@ -5,6 +5,7 @@ namespace R3Cli.Sessions;
 
 internal sealed partial class MountedViews
 {
+    /// <summary>Enumerates subscriptions required by active views, excluding descendants of closed groups.</summary>
     internal IEnumerable<(ViewHandle Owner, IBoundComponent Binding)> ActiveBindings()
     {
         foreach (var view in _mounted.Values)
@@ -19,11 +20,13 @@ internal sealed partial class MountedViews
         }
     }
 
+    /// <summary>Checks whether all appearances of a view's binding reflect its current value.</summary>
     internal bool BindingIsCurrent(ViewHandle owner, IBoundComponent binding) =>
         _mounted.TryGetValue(owner, out var view)
         && DeclaredBindings(view.Items).Where(entry => ReferenceEquals(entry.Binding, binding))
             .All(entry => BoundDescriptions.IsCurrent(entry.Record));
 
+    /// <summary>Stages a replacement snapshot when recapturing a view's bindings changes its visible content.</summary>
     internal PlacementChange? PrepareBoundRefresh(ViewHandle handle)
     {
         if (!_mounted.TryGetValue(handle, out var view)
@@ -36,6 +39,59 @@ internal sealed partial class MountedViews
 
         ComponentDescription[] snapshot = [.. Describe(refreshed)];
         return new PlacementChange(this, view, refreshed, [], [], snapshot, PlacementOperation.Update);
+    }
+
+    /// <summary>Stages refreshed content for multiple binding owners before any snapshot changes.</summary>
+    internal BindingRefresh PrepareBindingRefresh(IEnumerable<ViewHandle> owners)
+    {
+        var refreshed = new Dictionary<MountedView, ImmutableArray<ViewItem>>();
+        foreach (var owner in owners)
+        {
+            var view = GetActiveView(owner);
+            var items = RefreshBindings(view.Items);
+            if (items != view.Items)
+                refreshed.Add(view, items);
+        }
+        return new BindingRefresh(this, refreshed);
+    }
+
+    /// <summary>Contains staged snapshots for a batch of binding changes.</summary>
+    internal sealed class BindingRefresh(MountedViews views, Dictionary<MountedView, ImmutableArray<ViewItem>> items)
+    {
+        /// <summary>Gets the outermost roots affected by the batch.</summary>
+        internal IEnumerable<ViewHandle> Roots => items.Keys.Select(view =>
+        {
+            while (view.Parent is { } parent)
+                view = parent;
+            return view.Handle;
+        }).Distinct();
+
+        /// <summary>Gets the output for affected owners on an append-only destination.</summary>
+        internal ComponentDescription[] StableSnapshot() =>
+            [.. items.Keys.Where(view => !HasRefreshedParent(view))
+                .SelectMany(view => Describe(ItemsFor(view), boundItems: ItemsFor))];
+
+        private bool HasRefreshedParent(MountedView view)
+        {
+            for (var parent = view.Parent; parent is not null; parent = parent.Parent)
+                if (items.ContainsKey(parent))
+                    return true;
+            return false;
+        }
+
+        private ImmutableArray<ViewItem> ItemsFor(MountedView view) => items.GetValueOrDefault(view, view.Items);
+
+        /// <summary>Gets the editable region as it would appear after this batch.</summary>
+        internal ComponentDescription[] SnapshotRegion(IReadOnlyCollection<ViewHandle> roots,
+            Func<ViewHandle, ComponentDescription, bool, ComponentDescription>? project) =>
+            views.SnapshotRegion(roots, change: null, project, ItemsFor);
+
+        /// <summary>Publishes the staged content after writing succeeds.</summary>
+        internal void Commit()
+        {
+            foreach (var (view, content) in items)
+                view.Items = content;
+        }
     }
 
     private static IEnumerable<(IBoundComponent Binding, PortableValue.Record Record)> DeclaredBindings(ImmutableArray<ViewItem> items)

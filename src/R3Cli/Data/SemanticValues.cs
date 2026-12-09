@@ -197,6 +197,7 @@ public sealed class BinaryData : ISemanticValue
     public IInlineContent Presentation => new Text(SemanticPresentation.Binary(Bytes.Length));
 }
 
+/// <summary>Formats supported semantic values for presentation without changing their stored quantities.</summary>
 internal static class SemanticPresentation
 {
     private const ulong NanosecondsPerMicrosecond = 1_000;
@@ -206,6 +207,7 @@ internal static class SemanticPresentation
     private const ulong NanosecondsPerHour = 60 * NanosecondsPerMinute;
     private const ulong NanosecondsPerDay = 24 * NanosecondsPerHour;
 
+    /// <summary>Formats a byte quantity in binary units, appending the supplied suffix to the unit.</summary>
     internal static string Binary(decimal quantity, string suffix = "")
     {
         ReadOnlySpan<string> units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB", "ZiB", "YiB", "RiB"];
@@ -218,6 +220,7 @@ internal static class SemanticPresentation
         return FormattableString.Invariant($"{quantity:0.##} {units[unit]}{suffix}");
     }
 
+    /// <summary>Formats a duration as a compact sequence of time units.</summary>
     internal static string Duration(long nanoseconds)
     {
         string sign = nanoseconds < 0 ? "-" : "";

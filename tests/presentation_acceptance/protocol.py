@@ -14,6 +14,7 @@ except ImportError:
     Draft202012Validator = None
 SCHEMA_NAMES = {
     "adapter-session-v1.schema.json": "urn:r3cli:adapter-session:v1",
+    "adapter-session-v2.schema.json": "urn:r3cli:adapter-session:v2",
     "component-input-v1.schema.json": "urn:r3cli:component-input:v1",
     "structured-result-v1.schema.json": "urn:r3cli:structured-result:v1",
     "presentation-component-v1.schema.json": "urn:r3cli:presentation-component:v1",

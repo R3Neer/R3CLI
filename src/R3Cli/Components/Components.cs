@@ -52,7 +52,7 @@ public abstract class TextBase : IComponent
 
     /// <summary>Captures the value and converts it to display text.</summary>
     /// <param name="value">The value to capture. Null is displayed as empty text.</param>
-    protected TextBase(object? value)
+    private protected TextBase(object? value)
     {
         OriginalValue = value;
         Value = ContentCapture.Text(value);
@@ -62,7 +62,7 @@ public abstract class TextBase : IComponent
     /// <summary>Reuses the original value and converted text with a different alignment.</summary>
     /// <param name="captured">The previously captured text to reuse.</param>
     /// <param name="alignment">The alignment to apply in display cells.</param>
-    protected TextBase(TextBase captured, Alignment alignment)
+    private protected TextBase(TextBase captured, Alignment alignment)
     {
         if (alignment is not (Alignment.Left or Alignment.Center or Alignment.Right or Alignment.Justify))
             throw new ArgumentOutOfRangeException(nameof(alignment));
@@ -82,7 +82,7 @@ public abstract class TextBase : IComponent
     public string Value { get; }
 
     /// <summary>Gets the kind recognized by the presentation component schema.</summary>
-    protected abstract string Kind { get; }
+    private protected abstract string Kind { get; }
 
     /// <inheritdoc />
     public virtual ComponentDescription ToDescription()
@@ -104,7 +104,7 @@ public sealed class Text : TextBase, IMessageBody
     private Text(Text captured, Alignment alignment) : base(captured, alignment) { }
 
     /// <inheritdoc />
-    protected override string Kind => "text";
+    private protected override string Kind => "text";
 
     /// <summary>Creates plain text that follows the current state value.</summary>
     /// <typeparam name="T">The type stored in the state.</typeparam>
@@ -144,7 +144,7 @@ public sealed class Subtext : TextBase, IMessageBody
     private Subtext(Subtext captured, Alignment alignment) : base(captured, alignment) { }
 
     /// <inheritdoc />
-    protected override string Kind => "subtext";
+    private protected override string Kind => "subtext";
 
     /// <summary>Creates secondary text that follows the current state value.</summary>
     /// <typeparam name="T">The type stored in the state.</typeparam>
@@ -198,7 +198,7 @@ public sealed class ColoredText : TextBase, IMessageBody
     public string? Token { get; }
 
     /// <inheritdoc />
-    protected override string Kind => "colored-text";
+    private protected override string Kind => "colored-text";
 
     /// <summary>Captures a value and resolves its foreground through the active palette at render time.</summary>
     /// <param name="value">The original value to capture.</param>
@@ -282,18 +282,20 @@ public sealed class Command : TextBase, IInlineContent
     }
 
     /// <inheritdoc />
-    protected override string Kind => "command";
+    private protected override string Kind => "command";
 }
 
 /// <summary>Pairs a semantic message marker with an inline text body.</summary>
-/// <param name="body">The text shown next to the message marker.</param>
-public abstract class SymbolTextBase(IMessageBody body) : IComponent
+public abstract class SymbolTextBase : IComponent
 {
-    /// <summary>Gets the inline body displayed alongside the marker.</summary>
-    public IMessageBody Body { get; } = body ?? throw new ArgumentNullException(nameof(body));
+    /// <summary>Captures the message body for a built-in role.</summary>
+    private protected SymbolTextBase(IMessageBody body) => Body = body ?? throw new ArgumentNullException(nameof(body));
+
+    /// <summary>Gets the text body displayed beside the marker.</summary>
+    public IMessageBody Body { get; }
 
     /// <summary>Gets the message kind used to select the marker and semantic token.</summary>
-    protected abstract string Kind { get; }
+    private protected abstract string Kind { get; }
 
     /// <inheritdoc />
     public ComponentDescription ToDescription() =>
@@ -309,7 +311,7 @@ public class Info(IMessageBody body) : SymbolTextBase(body)
     public Info(string body) : this(new Text(body ?? throw new ArgumentNullException(nameof(body)))) { }
 
     /// <inheritdoc />
-    protected override string Kind => "info";
+    private protected override string Kind => "info";
 }
 
 /// <summary>Presents an informational message with both marker and body in the information colour.</summary>
@@ -326,7 +328,7 @@ public class Activity(IMessageBody body) : SymbolTextBase(body)
     public Activity(string body) : this(new Text(body ?? throw new ArgumentNullException(nameof(body)))) { }
 
     /// <inheritdoc />
-    protected override string Kind => "activity";
+    private protected override string Kind => "activity";
 }
 
 /// <summary>Presents an activity message with both marker and body in the activity colour.</summary>
@@ -343,7 +345,7 @@ public class Warning(IMessageBody body) : SymbolTextBase(body)
     public Warning(string body) : this(new Text(body ?? throw new ArgumentNullException(nameof(body)))) { }
 
     /// <inheritdoc />
-    protected override string Kind => "warning";
+    private protected override string Kind => "warning";
 }
 
 /// <summary>Presents a warning with both marker and body in the warning colour.</summary>
@@ -360,7 +362,7 @@ public class Success(IMessageBody body) : SymbolTextBase(body)
     public Success(string body) : this(new Text(body ?? throw new ArgumentNullException(nameof(body)))) { }
 
     /// <inheritdoc />
-    protected override string Kind => "success";
+    private protected override string Kind => "success";
 }
 
 /// <summary>Presents a success message with both marker and body in the success colour.</summary>
@@ -377,7 +379,7 @@ public class Failure(IMessageBody body) : SymbolTextBase(body)
     public Failure(string body) : this(new Text(body ?? throw new ArgumentNullException(nameof(body)))) { }
 
     /// <inheritdoc />
-    protected override string Kind => "failure";
+    private protected override string Kind => "failure";
 }
 
 /// <summary>Presents a failure message with both marker and body in the failure colour.</summary>
@@ -411,12 +413,15 @@ public readonly record struct ByteSize : ISemanticValue
     public IInlineContent Presentation => new Text(SemanticPresentation.Binary(Bytes));
 }
 
+/// <summary>Validates text that will be displayed or serialized.</summary>
 internal static class TextValidation
 {
     private static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, true);
 
+    /// <summary>Rejects strings with unpaired UTF-16 surrogates.</summary>
     internal static void RequireUnicode(string value) => StrictUtf8.GetByteCount(value);
 
+    /// <summary>Identifies control characters that must be escaped or rejected in renderable text.</summary>
     internal static bool IsUnsafeControl(char character) =>
         char.IsControl(character) || character is '\u061c' or '\u200e' or '\u200f'
             or (>= '\u202a' and <= '\u202e') or (>= '\u2066' and <= '\u2069');
