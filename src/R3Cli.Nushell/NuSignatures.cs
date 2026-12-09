@@ -5,7 +5,10 @@ internal static class NuSignatures
     internal static object Create() => new[]
     {
         Command("show", "Show presentation components and return a view handle.",
-            "Any", "Any", rest: Position("content", "Text or components to show.")),
+            "Any", "Any", rest: Position("content", "Text or components to show."),
+            flags: [Flag("output", "Choose stdout or stderr for this session.", "String")]),
+        Command("mounted-view", "Get the handle of a mounted View.", "Any", "Any",
+            optional: [Position("view", "A View created with --mount.")]),
         Command("update", "Replace a view's presentation and return its handle.",
             "Any", "Any", required: [Handle], rest: Position("content", "Replacement text or components.")),
         Command("close", "Keep a view visible and stop updating it.",

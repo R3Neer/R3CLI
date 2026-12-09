@@ -17,7 +17,7 @@ internal sealed class NuPluginHost(TextReader input, TextWriter output, NuComman
 
     internal void Run()
     {
-        Send(new { Hello = new { protocol = "nu-plugin", version = ProtocolVersion, features = Array.Empty<string>() } });
+        Send(new { Hello = new { protocol = "nu-plugin", version = ProtocolVersion, features = new[] { new { name = "LocalSocket" } } } });
         var hello = input.ReadLine();
         if (hello is null)
             return;
@@ -163,7 +163,7 @@ internal sealed class NuPluginHost(TextReader input, TextWriter output, NuComman
         JsonNode? result;
         try
         {
-            result = commands.Run(invocation.Name, invocation.Span, invocation.Positional, invocation.Named, value, SetGcDisabled);
+            result = commands.Run(invocation.Name, invocation.Span, invocation.Positional, invocation.Named, value);
         }
         catch (BridgeRequestException error)
         {
@@ -174,6 +174,10 @@ internal sealed class NuPluginHost(TextReader input, TextWriter output, NuComman
         {
             ReplyError(invocation.Id, "R3CLI.Plugin.CallFailed", error.Message, invocation.Span);
             return;
+        }
+        finally
+        {
+            SetGcDisabled(commands.HasOpenSession);
         }
 
         object pipeline = result is null ? "Empty" : new { Value = new JsonNode?[] { result, null } };

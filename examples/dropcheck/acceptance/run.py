@@ -264,7 +264,7 @@ class Acceptance(unittest.TestCase):
         self.assertNotIn("\x1b", result.stderr)
         if self.language == "csharp":
             self.assertIn("caf\u00e9 notes.txt", result.stderr)
-        if self.language == "powershell":
+        if self.language in {"powershell", "nushell"}:
             redirected = self.invoke("verify", self.fixtures / "valid" / "manifest.json",
                                      DROPCHECK_HUMAN_OUTPUT="stdout")
             self.assertEqual("", redirected.stderr)
@@ -462,7 +462,7 @@ class Acceptance(unittest.TestCase):
         )
 
     def test_short_terminal_leaves_one_final_summary(self):
-        if not self.terminal or self.language not in {"csharp", "python", "powershell"}:
+        if not self.terminal or self.language not in {"csharp", "python", "powershell", "nushell"}:
             self.skipTest("Requires Windows ConPTY and a v2 or native session")
         from pyte import HistoryScreen, Stream
         from winpty import Backend, PtyProcess
@@ -486,7 +486,7 @@ class Acceptance(unittest.TestCase):
                 screen = HistoryScreen(width, height, history=512)
                 stream = Stream(screen)
                 argv = [*self.command, "verify", str(sample / "manifest.json"), "--pace-ms", "120"]
-                if self.language == "powershell":
+                if self.language in {"powershell", "nushell"}:
                     env["DROPCHECK_HUMAN_OUTPUT"] = "stdout"
                     errors = self.scratch / f"stderr-{height}-{status}.txt"
                     driver = ("import subprocess, sys\n"
@@ -515,8 +515,8 @@ class Acceptance(unittest.TestCase):
                 rows.extend(screen.display)
                 lines = [row.strip() for row in rows]
                 transcript = "\n".join(line for line in lines if line)
-                if self.language == "powershell":
-                    self.assertEqual(b"", errors.read_bytes())
+                if self.language in {"powershell", "nushell"}:
+                    self.assertEqual("", errors.read_text(encoding="utf-8"))
                     raw = "".join(chunks)
                     self.assertGreaterEqual(len(set(re.findall(r"[\u2801-\u28ff]", raw))), 2, raw)
                     self.assertRegex(raw, r"\x1b\[[0-9;:]*(?:3[0-8]|9[0-7])(?:[;:]\d+)*m")
@@ -530,7 +530,7 @@ class Acceptance(unittest.TestCase):
                 self.assertTrue(check_lines[0].startswith(f"{marker} Check files 10/10 files"), transcript)
                 self.assertNotRegex(transcript, r"[\u2801-\u28ff\u25cb]\s+(?:Read manifest|Check files|Summarize|Verify delivery)")
                 self.assertIn("image 09.bin", transcript)
-                if self.language == "powershell" and status == 1:
+                if self.language in {"powershell", "nushell"} and status == 1:
                     self.assertIn("image 04.bin", transcript)
                     self.assertIn("missing", transcript.lower())
 

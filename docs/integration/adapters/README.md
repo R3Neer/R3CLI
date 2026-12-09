@@ -13,12 +13,11 @@ The C# API is available directly to .NET consumers. The other language APIs send
 - [[docs/integration/adapters/nushell/README|Nushell]]
 
 - [[docs/integration/adapter-boundaries|Adapter boundaries]]
-- [[docs/integration/adapters/python/session-v2|Python session v2]]
-- [[docs/integration/adapter-session|Nushell session v1]]
+- [[docs/integration/adapters/python/session-v2|Shared session protocol v2]]
 - [[docs/integration/adapter-references|Component references]]
 - [[docs/integration/structured-results|Structured results]]
 - [[docs/integration/local-artifacts|Local presentation artifacts]]
 
 ## Reading guide
 
-Adapters send presentation requests to the shared renderer and produce structured results separately. Nushell uses the v1 bridge, with messages on subprocess stdin and stdout and human output on stderr. Python and PowerShell use v2, with messages on an authenticated local connection and either inherited standard channel available for human output.
+Adapters send presentation requests to the shared renderer and produce structured results separately. Python, PowerShell and Nushell use the v2 bridge over an authenticated local connection. The Nushell plugin negotiates a separate local socket with the shell to make inherited stdout available for human output.

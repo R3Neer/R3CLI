@@ -298,6 +298,41 @@ if $progress.component.progress.total != 3 or $progress.component.progress.unit 
 """
 
 
+NUSHELL_MOUNTS = r"""
+plugin use r3cli
+
+let child = (r3cli view --mount 'Original child')
+let untouched = (r3cli view --mount 'Untouched sibling')
+let parent = (r3cli show --output stdout (r3cli section 'Mounted section' $child $untouched))
+let handle = (r3cli mounted-view $child)
+let replaced = ('Child updated independently' | r3cli update $handle)
+if $replaced != $handle {
+    error make {msg: 'Updating a mount must keep its handle.'}
+}
+r3cli section 'Parent updated' $child $untouched | r3cli update $parent | ignore
+if (r3cli mounted-view $child) != $handle {
+    error make {msg: 'Reusing a mounted child must retain its handle.'}
+}
+r3cli remove $handle
+let removed = (try { 'Invalid update' | r3cli update $handle; false } catch { true })
+if not $removed {
+    error make {msg: 'A removed mount accepted an update.'}
+}
+let sibling = (r3cli mounted-view $untouched)
+'Updated sibling' | r3cli update $sibling | ignore
+r3cli close $parent
+let frozen = (try { 'Invalid update' | r3cli update $sibling; false } catch { true })
+if not $frozen {
+    error make {msg: 'Closing the parent must freeze its nested mounts.'}
+}
+let exported = ($child | r3cli to-json | from json)
+if '_r3cliMount' in ($exported.component | columns) {
+    error make {msg: 'Placement metadata leaked into presentation JSON.'}
+}
+print 'finished mounted views'
+"""
+
+
 class NushellPresentationAdapter(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -316,7 +351,7 @@ class NushellPresentationAdapter(unittest.TestCase):
 
     def setUp(self):
         temporary = TemporaryDirectory(prefix="r3cli isolated nushell ")
-        self.addCleanup(temporary.cleanup)
+        self.addCleanup(self.cleanup_fixture, temporary)
         self.folder = Path(temporary.name)
         bridge_folder = self.folder / "bridge files with spaces"
         plugin_folder = self.folder / "plugin files with spaces"
@@ -344,6 +379,19 @@ class NushellPresentationAdapter(unittest.TestCase):
             self.nu, "--no-config-file", "--config-home", str(config_home),
             "--plugin-config", str(self.registry),
         ]
+
+    @staticmethod
+    def cleanup_fixture(temporary):
+        # Nushell can exit just before Windows releases the plugin executable.
+        deadline = monotonic() + 5
+        while True:
+            try:
+                temporary.cleanup()
+                return
+            except PermissionError:
+                if monotonic() >= deadline:
+                    raise
+                sleep(0.10)
 
     def run_nushell(self, *arguments):
         result = subprocess.run(
@@ -392,6 +440,14 @@ class NushellPresentationAdapter(unittest.TestCase):
         self.assertNotEqual(plugin, bridge)
         self.wait_for_exit(plugin, bridge)
         return report
+
+    def test_nushell_mounts_keep_identity_and_use_inherited_stdout(self):
+        stdout, stderr = self.run_presentation_driver(NUSHELL_MOUNTS, with_module=True)
+        for text in ("Mounted section", "Child updated independently", "Parent updated",
+                     "Updated sibling", "finished mounted views"):
+            self.assertIn(text, stdout)
+        self.assertNotIn("Invalid update", stdout)
+        self.assertEqual("", stderr)
 
     def test_nushell_plugin_keeps_and_disposes_the_implicit_session(self):
         stdout, stderr = self.run_presentation_driver(NUSHELL_SESSION)

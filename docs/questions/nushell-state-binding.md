@@ -10,7 +10,7 @@ How should Nushell authors publish application state so mounted presentation com
 
 ## Context
 
-The Python and PowerShell adapters own their public state and callback APIs. Both send rendered updates to the bridge. Nushell currently uses the [[docs/integration/adapter-session|v1 session]] and explicit updates to root handles. The [[docs/integration/adapters/python/session-v2|v2 session protocol]] defines the binding and mounted-view lifetimes available to the Nushell adapter.
+The Python and PowerShell adapters own their public state and callback APIs. Both send rendered updates to the bridge. Nushell uses explicit updates to root and mounted handles over the [[docs/integration/adapters/python/session-v2|v2 session protocol]]. The same protocol defines the binding lifetime for a future Nushell state API.
 
 ## Alternatives
 

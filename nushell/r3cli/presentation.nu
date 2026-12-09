@@ -128,8 +128,9 @@ export def 'r3cli line' [...items: any, --alignment: string]: nothing -> record 
     component line {items: (parts $items), alignment: $alignment}
 }
 
-export def 'r3cli view' [...children: any]: nothing -> record {
-    {kind: view, children: (parts $children)}
+export def 'r3cli view' [...children: any, --mount]: nothing -> record {
+    let view = {kind: view, children: (parts $children)}
+    if $mount { $view | insert _r3cliMount (random uuid) } else { $view }
 }
 
 export def 'r3cli title' [text: string]: nothing -> record {
@@ -392,7 +393,7 @@ export def 'r3cli progress-display' [
 }
 
 export def 'r3cli stages-display' [title: string, ...stages: record]: nothing -> record {
-    let views = $stages | each {|stage| r3cli view $stage }
+    let views = $stages | each {|stage| if $stage.kind? == view { $stage } else { r3cli view $stage } }
     {kind: stages-display, title: $title, stages: $views}
 }
 

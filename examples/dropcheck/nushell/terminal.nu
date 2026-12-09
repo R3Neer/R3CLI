@@ -108,7 +108,7 @@ def make-report [manifest: record, rows: list<record>, operation: string]: nothi
 }
 
 export def show-report [manifest: record, rows: list<record>, operation: string] {
-    make-report $manifest $rows $operation | r3cli show | ignore
+    make-report $manifest $rows $operation | r3cli show --output (human-output) | ignore
 }
 
 export def export-report [manifest: record, rows: list<record>, operation: string]: nothing -> string {
@@ -145,19 +145,27 @@ export def export-result [manifest: record, rows: list<record>, operation: strin
     } | r3cli to-json-result
 }
 
-def verification-stages [scan: string, check: string, summary: string]: nothing -> record {
-    (r3cli stages-display Verification
-        (r3cli activity-display 'Read manifest' --state $scan --spinner (r3cli spinner --interval-ms 100))
-        (r3cli activity-display 'Check files' --state $check)
-        (r3cli activity-display Summarize --state $summary))
+def human-output []: nothing -> string {
+    if $env.DROPCHECK_HUMAN_OUTPUT? == stdout { 'stdout' } else { 'stderr' }
 }
 
 export def begin-verification [] {
-    verification-stages running pending pending | r3cli show
+    let manifest = (r3cli view --mount (r3cli activity-display 'Read manifest' --spinner (r3cli spinner --interval-ms 100)))
+    let check = (r3cli view --mount (r3cli activity-display 'Check files' --state pending))
+    let summary = (r3cli view --mount (r3cli activity-display Summarize --state pending))
+    let detail = (r3cli view --mount)
+    let root = (r3cli show --output (human-output) (r3cli stages-display Verification $manifest $check $summary) $detail)
+    {
+        root: $root
+        manifest: (r3cli mounted-view $manifest)
+        check: (r3cli mounted-view $check)
+        summary: (r3cli mounted-view $summary)
+        detail: (r3cli mounted-view $detail)
+    }
 }
 
 export def discard-verification [stages: record] {
-    r3cli remove $stages | ignore
+    r3cli remove $stages.root | ignore
 }
 
 def read-rate [bytes: int, elapsed: duration]: nothing -> any {
@@ -170,7 +178,7 @@ def read-rate [bytes: int, elapsed: duration]: nothing -> any {
 def show-metrics [rows: list<record>, elapsed: duration, bytes: int] {
     let total = ($rows | length)
     let verified = ($rows | where kind == verified | length)
-    let ratio = ($verified / $total | math round --precision 6 | into string)
+    let ratio = ($verified / $total | math round --precision 6)
     let rate = (read-rate $bytes $elapsed)
     let columns = [
         (r3cli column Elapsed --field elapsed)
@@ -188,8 +196,8 @@ def show-metrics [rows: list<record>, elapsed: duration, bytes: int] {
 export def verify-live [manifest: record, compact: bool, pace: int, stages: record]: nothing -> list<record> {
     let total = ($manifest.files | length)
     let started = (date now)
-    verification-stages succeeded running pending | r3cli update $stages | ignore
-    let progress = (r3cli view (r3cli activity 'Verifying payload') (r3cli colored-activity 'Reading declared files') | r3cli show)
+    r3cli activity-display 'Read manifest' --state succeeded | r3cli update $stages.manifest | ignore
+    r3cli activity-display 'Check files' | r3cli update $stages.check | ignore
     mut rows = []
     mut bytes_read = 0
     for entry in $manifest.files {
@@ -203,13 +211,13 @@ export def verify-live [manifest: record, compact: bool, pace: int, stages: reco
             ''
         }
         let status = $"($detail) · ($elapsed | into string)($rate)"
-        let display = if $compact {
-            r3cli view (r3cli line (r3cli subtext $status)) (r3cli progress-bar ($rows | length) $total)
+        let counts = (r3cli task-progress ($rows | length) $total --unit files)
+        if $compact {
+            r3cli view (r3cli line (r3cli subtext $status)) (r3cli progress-bar ($rows | length) $total) | r3cli update $stages.detail | ignore
         } else {
-            let counts = (r3cli task-progress ($rows | length) $total --unit files)
-            r3cli progress-display 'Verifying files' --progress $counts --detail $status
+            r3cli progress-display 'Check files' --progress $counts | r3cli update $stages.check | ignore
+            r3cli line (r3cli subtext $status) | r3cli update $stages.detail | ignore
         }
-        $display | r3cli update $progress | ignore
         if $pace > 0 { sleep ($pace * 1ms) }
         let row = (verify-file $manifest.root $entry)
         if $row.kind == verified or $row.code == File.HashMismatch {
@@ -218,16 +226,10 @@ export def verify-live [manifest: record, compact: bool, pace: int, stages: reco
         $rows = ($rows | append $row)
     }
     let result = (if ($rows | any {|row| $row.code != null }) { 'failed' } else { 'succeeded' })
-    let complete = if $compact {
-        r3cli progress-bar $total $total
-    } else {
-        r3cli progress-display 'Verifying files' $total $total --unit files --state $result
-    }
-    $complete | r3cli update $progress | ignore
-    verification-stages succeeded $result running | r3cli update $stages | ignore
-    r3cli remove $progress | ignore
-    verification-stages succeeded $result succeeded | r3cli update $stages | ignore
-    r3cli close $stages | ignore
+    r3cli progress-display 'Check files' $total $total --unit files --state $result | r3cli update $stages.check | ignore
+    r3cli remove $stages.detail | ignore
+    r3cli activity-display Summarize --state succeeded | r3cli update $stages.summary | ignore
+    r3cli close $stages.root | ignore
     show-metrics $rows ((date now) - $started) $bytes_read
     $rows
 }

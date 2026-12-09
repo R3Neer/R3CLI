@@ -8,13 +8,14 @@ Group presentation components in display order. See [[docs/presentation/componen
 
 ## Responsibilities
 
-`r3cli view` creates a group record. `r3cli show` mounts it and returns the root handle for that placement.
+`r3cli view` creates a group record. `r3cli show` returns the root handle for the placement. Mark a nested view with `--mount` to give it its own handle.
 
 ## API contract
 
 ```text
-r3cli view [...children: any] -> record
-r3cli show [ ...content: any ] -> record
+r3cli view [...children: any] [--mount] -> record
+r3cli show [...content: any] [--output <string>] -> record
+r3cli mounted-view [view: record] -> record
 r3cli update <handle: record> [ ...content: any ] -> record
 r3cli close [handle: record] -> nothing
 r3cli remove [handle: record] -> nothing
@@ -22,16 +23,18 @@ r3cli remove [handle: record] -> nothing
 
 ## Rules
 
-Strings become Text. Show and Update accept piped content as well as arguments. Close and Remove accept a piped or positional handle. Use the same handle to replace, freeze or remove the root group in the same session. Nested handles are internal to the host.
+Strings become Text. Show and Update accept piped content as well as arguments. Close and Remove accept a piped or positional handle. Use the same handle to replace, freeze or remove a group in the same session. After showing a parent, pass its original mounted view record to `r3cli mounted-view`, positionally or through the pipeline. Including that same view in a parent update preserves the child's handle and live contents. Closing a parent freezes its mounted descendants. Removing a parent or omitting a child from a parent replacement removes the corresponding nested handles.
 
 ## Example
 
 Load the plugin and import the factories as shown in the [[docs/integration/adapters/nushell/README|Nushell adapter guide]].
 
 ```nu
-let view = (r3cli view (r3cli title 'Report') 'Starting' | r3cli show)
-r3cli view (r3cli title 'Report') 'Ready' | r3cli update $view | ignore
-r3cli close $view
+let status = (r3cli view --mount 'Starting')
+let parent = (r3cli section 'Report' $status | r3cli show --output stdout)
+let child = (r3cli mounted-view $status)
+'Ready' | r3cli update $child | ignore
+r3cli close $parent
 ```
 
-The same root group receives the replacement and then freezes.
+The child receives the replacement inside the report. The parent then freezes the whole group.

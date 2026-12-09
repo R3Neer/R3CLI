@@ -4,7 +4,7 @@ type: concept
 
 # Shell adapter session protocol v1
 
-An adapter uses one duplex connection for one C# presentation session. The [version 1 session schema](../schemas/adapter-session-v1.schema.json) defines the session implemented by the Nushell facade. PowerShell and Python use the [[docs/integration/adapters/python/session-v2|v2 session protocol]].
+An adapter uses one duplex connection for one C# presentation session. The [version 1 session schema](../schemas/adapter-session-v1.schema.json) defines the bridge's stdio endpoint. The packaged language adapters use the [[docs/integration/adapters/python/session-v2|v2 session protocol]].
 
 ## Responsibilities
 
@@ -13,7 +13,6 @@ An adapter uses one duplex connection for one C# presentation session. The [vers
 | Adapter client | Open the connection, correlate responses and expose local view handles |
 | C# session host | Validate requests, route them to the owning session and release resources on close or disconnect |
 | Output session | Own mounted views, repaint permissions, subscriptions and scheduled refreshes |
-| Nushell plugin | Keep the C# connection alive across separate shell command invocations |
 
 ## Rules
 
@@ -35,14 +34,6 @@ The client sends Open first with protocol version 1 and requests stderr as the h
 Inputs follow [[docs/integration/component-input|Component input]], including the construction and description modes. Empty Show creates a zero-height handle. Empty Update clears an active group. The originating connection defines the handle's lifetime. Apply the public [[docs/presentation/output/sessions-and-handles|view actions]] to it, including repeated known Close or Remove and failure when updating a closed handle. Validate a mutation before writing. A successful response acknowledges the session operation.
 
 Close-session releases the session, its view handles, bound-content subscriptions and automatic refreshes. The host writes the final response and stops processing messages on that connection. End of input or a broken connection releases the same resources. Handles from a disconnected session stay invalid even after the client opens a replacement.
-
-### Nushell's implicit session
-
-The Nushell facade uses a module for component construction and a plugin to own the C# connection. The first `r3cli show` opens the default session and sends Open before Show. Further Show calls use that connection, and handle operations route to the connection from which their handles originated. The plugin maps Nushell values to the protocol and serializes calls on the connection. In stdio mode, inherit stderr through to the backend and reserve each stdout for its own protocol.
-
-Nushell's plugin collector does not keep a plugin alive just because a handle is stored in a variable. The plugin disables idle collection for itself while its session is open and re-enables it when the session closes. This policy lives in the plugin. The default session lasts until Nushell or the plugin shuts down. Send Close-session on orderly shutdown, and use end-of-input cleanup if the host stops unexpectedly. Close on a view freezes that view while leaving the session available. There is no idle timeout that invalidates a stored handle.
-
-The connection can outlive an editable region. In an interactive shell the prompt or other output can interrupt cursor ownership between calls. In that case the same logical handle can receive updates through stable output. See [[docs/presentation/architecture/mounted-views|Mounted views and safe repaint]].
 
 ### Version 1 coverage
 

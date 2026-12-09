@@ -6,13 +6,15 @@ type: concept
 
 ## Responsibilities
 
-The Nushell plugin owns the bridge connection and tracks its open session across commands. Nushell values represent component inputs and root handles. The bridge renders presentation on inherited stderr.
+The Nushell plugin holds one v2 bridge session across commands. Nushell values represent component inputs and view handles. The bridge renders presentation on the inherited standard channel chosen when the session opens.
 
 ## Rules
 
 Use the plugin apphost named nu_plugin_r3cli. The initial target is Nushell 0.117. The plugin launches the bridge next to its executable or uses the path specified by R3CLI_BRIDGE. DLL launches respect R3CLI_DOTNET. R3CLI_CONFIG optionally points to the host's TOML file.
 
-The first r3cli show opens a session. Further Show, Update, Close and Remove calls reuse it. Closing a view freezes its group. The open session disables plugin idle collection until shutdown. The plugin closes the bridge when Nushell ends the plugin connection.
+The first `r3cli show` opens the session. Pass `--output stdout` on that call to choose stdout, or omit it to use stderr. The destination stays fixed for the session. Show, Update, Close and Remove reuse the connection. Closing a view freezes its group. The plugin disables idle collection while the session is open and closes the bridge when Nushell ends the plugin connection.
+
+The plugin advertises `LocalSocket` during the Nushell handshake. The shell can then move the plugin's own protocol to a Windows named pipe or Unix-domain socket, leaving stdout available for the bridge to inherit. If Nushell falls back to stdio mode, stderr remains available and an explicit stdout request reports an error. Stdout here is a process output channel. Pipeline values such as a view handle or structured result still travel through the Nushell plugin protocol.
 
 After loading the plugin, import `nushell/r3cli/presentation.nu` for native component factories. A factory returns a composable record. `r3cli to-json` exports the visual component. Pipe native values into `r3cli to-json-result` to author a structured result, or pipe a captured Table or Tree into `r3cli to-json-table-result` or `r3cli to-json-tree-result` to export its original data. Each writer accepts an inline `--schema`. Supply `--schema-id` together with the inline schema to validate locally and emit its identifier. `r3cli from-json-result` validates and decodes that document. Its `--schemas` record maps known identifiers to definitions.
 
@@ -31,7 +33,7 @@ r3cli close $view
 {files: 2, size: 4kib} | r3cli to-json-result | r3cli from-json-result
 ```
 
-See [[docs/integration/adapter-session|Adapter session protocol]]. The plugin transport follows the [Nushell plugin protocol](https://www.nushell.sh/contributor-book/plugin_protocol_reference.html).
+See [[docs/integration/adapters/python/session-v2|Shared session protocol v2]]. The plugin transport follows the [Nushell plugin protocol](https://www.nushell.sh/contributor-book/plugin_protocol_reference.html).
 
 ## Component references
 
