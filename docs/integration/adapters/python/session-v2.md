@@ -4,7 +4,7 @@ type: concept
 
 # Python session protocol v2
 
-This is the implementation specification for the Python presentation facade. The v2 bridge uses authenticated local transport for nested views, task completion and state bindings. Inherited stdout and stderr support interactive rendering on eligible terminals. File and redirected output use stable snapshots. The [[docs/integration/adapter-session|v1 session]] documents the current shell adapters. See the [v2 JSON Schema](../../../schemas/adapter-session-v2.schema.json) and [[docs/integration/adapters/python/session-v2-examples|validated exchanges]].
+This is the implementation specification for the Python presentation facade. The v2 bridge uses authenticated local transport for nested views, task completion and state bindings. Inherited stdout and stderr support interactive rendering on eligible terminals. File and redirected output use stable snapshots. PowerShell uses the same v2 transport for standard-channel output and mounted views and stages. The [[docs/integration/adapter-session|v1 session]] documents Nushell. See the [v2 JSON Schema](../../../schemas/adapter-session-v2.schema.json) and [[docs/integration/adapters/python/session-v2-examples|validated exchanges]].
 
 ## Responsibilities
 

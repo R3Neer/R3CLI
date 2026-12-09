@@ -138,8 +138,10 @@ def filesystem_snapshot(delivery):
 
 
 class Acceptance(unittest.TestCase):
-    def invoke(self, *arguments, status=0, config=None):
-        env = self.env if config is None else dict(self.env, R3CLI_CONFIG=str(config))
+    def invoke(self, *arguments, status=0, config=None, **environment):
+        env = dict(self.env, **environment)
+        if config is not None:
+            env["R3CLI_CONFIG"] = str(config)
         result = subprocess.run(
             [*self.command, *map(str, arguments)],
             capture_output=True,
@@ -262,6 +264,12 @@ class Acceptance(unittest.TestCase):
         self.assertNotIn("\x1b", result.stderr)
         if self.language == "csharp":
             self.assertIn("caf\u00e9 notes.txt", result.stderr)
+        if self.language == "powershell":
+            redirected = self.invoke("verify", self.fixtures / "valid" / "manifest.json",
+                                     DROPCHECK_HUMAN_OUTPUT="stdout")
+            self.assertEqual("", redirected.stderr)
+            self.assertIn("Field report", redirected.stdout)
+            self.assertNotIn("\x1b", redirected.stdout)
 
     def require_configuration_api(self):
         if self.language not in {"csharp", "python"}:
@@ -452,8 +460,8 @@ class Acceptance(unittest.TestCase):
         )
 
     def test_short_terminal_leaves_one_final_summary(self):
-        if not self.terminal or self.language not in {"csharp", "python"}:
-            self.skipTest("Requires the native renderer and Windows ConPTY")
+        if not self.terminal or self.language not in {"csharp", "python", "powershell"}:
+            self.skipTest("Requires Windows ConPTY and a v2 or native session")
         from pyte import HistoryScreen, Stream
         from winpty import Backend, PtyProcess
 
@@ -475,15 +483,26 @@ class Acceptance(unittest.TestCase):
                 width = 106
                 screen = HistoryScreen(width, height, history=512)
                 stream = Stream(screen)
+                argv = [*self.command, "verify", str(sample / "manifest.json"), "--pace-ms", "120"]
+                if self.language == "powershell":
+                    env["DROPCHECK_HUMAN_OUTPUT"] = "stdout"
+                    errors = self.scratch / f"stderr-{height}-{status}.txt"
+                    driver = ("import subprocess, sys\n"
+                              "with open(sys.argv[1], 'wb') as errors:\n"
+                              "    raise SystemExit(subprocess.call(sys.argv[2:], stderr=errors))")
+                    argv = [sys.executable, "-B", "-c", driver, str(errors), *argv]
+                chunks = []
                 terminal = PtyProcess.spawn(
-                    [*self.command, "verify", str(sample / "manifest.json"), "--pace-ms", "120"],
+                    argv,
                     cwd=str(self.scratch), env=env, dimensions=(height, width), backend=Backend.ConPTY,
                 )
                 try:
                     terminal.fileobj.settimeout(TIMEOUT)
                     while True:
                         try:
-                            stream.feed(terminal.read(8192))
+                            chunk = terminal.read(8192)
+                            chunks.append(chunk)
+                            stream.feed(chunk)
                         except EOFError:
                             break
                     self.assertEqual(status, terminal.exitstatus)
@@ -494,7 +513,13 @@ class Acceptance(unittest.TestCase):
                 rows.extend(screen.display)
                 lines = [row.strip() for row in rows]
                 transcript = "\n".join(line for line in lines if line)
-                self.assertEqual(1, lines.count("Verification"), transcript)
+                if self.language == "powershell":
+                    self.assertEqual(b"", errors.read_bytes())
+                    raw = "".join(chunks)
+                    self.assertGreaterEqual(len(set(re.findall(r"[\u2801-\u28ff]", raw))), 2, raw)
+                    self.assertRegex(raw, r"\x1b\[[0-9;:]*(?:3[0-8]|9[0-7])(?:[;:]\d+)*m")
+                title = "Verify delivery" if self.language == "powershell" else "Verification"
+                self.assertEqual(1, lines.count(title), transcript)
                 self.assertEqual(1, lines.count("\u2713 Read manifest"), transcript)
                 self.assertEqual(1, lines.count("\u2713 Summarize"), transcript)
                 check_lines = [line for line in lines if "Check files" in line]

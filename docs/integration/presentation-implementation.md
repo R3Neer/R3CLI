@@ -11,7 +11,7 @@ Build and exercise the shared C# renderer, its standard output destinations, the
 ## Rules
 
 - C# supplies the presentation components, nested views, task handles, state bindings, authored help and typed Table and Tree projections. The [[docs/command-system/README|Command System]] specifies command parsing and automatic help generation.
-- Python uses the [[docs/integration/adapters/python/session-v2|v2 session]] for nested views, task completion, batched bindings and inherited stdout or stderr. The [[docs/integration/adapter-session|v1 session]] specifies the PowerShell and Nushell bridge.
+- Python uses the [[docs/integration/adapters/python/session-v2|v2 session]] for nested views, task completion, batched bindings and inherited stdout or stderr. PowerShell uses the same v2 transport for nested views, stage handles and inherited stdout or stderr. Nushell uses the [[docs/integration/adapter-session|v1 session]].
 - Component construction and replay use [[docs/integration/component-input|Component input]]. Structured results use original values and validate inline or locally resolved schemas.
 - Windows sessions can repaint while they safely own a terminal region. Redirection uses stable snapshots. The [[docs/presentation/architecture/mounted-views|mounted view reference]] defines clipped previews and final snapshots.
 - The [[docs/integration/build-baseline|build baseline]] pins the SDK. The [[docs/integration/local-artifacts|local artifact guide]] covers staging, dependency feeds and verification of installed consumers.

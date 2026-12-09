@@ -16,7 +16,7 @@ pwsh -NoProfile -File ./examples/dropcheck/powershell/Dropcheck.ps1 help verify 
 pwsh -NoProfile -File ./examples/dropcheck/powershell/Dropcheck.ps1 explain File.HashMismatch
 ~~~
 
-Human output goes to stderr. Data output uses R3CLI's tagged JSON envelope. The installed PowerShell adapter can project that document into native values.
+Human output goes to stderr by default. Set `DROPCHECK_HUMAN_OUTPUT=stdout` for a human `verify` run that uses stdout. Verification stages update inside a single mounted group. From the repository root, add `--terminal` to the acceptance runner on Windows to exercise interactive stdout with stderr redirected. Data output uses R3CLI's tagged JSON envelope. The installed PowerShell adapter can project that document into native values.
 
 ~~~powershell
 Import-Module (Join-Path $env:R3CLI_BUNDLE 'powershell/R3CLI.Presentation/R3CLI.Presentation.psd1')

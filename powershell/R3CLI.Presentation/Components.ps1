@@ -49,9 +49,16 @@ function Read-R3CliComponentSnapshot {
 
 function Resolve-R3CliDescriptionValue {
     param([AllowNull()][object] $Value, [object] $Launch,
-        [Collections.Generic.List[object]] $Hints, [Collections.Generic.List[object]] $SemanticFields, [object[]] $Path)
+        [Collections.Generic.List[object]] $Hints, [Collections.Generic.List[object]] $SemanticFields, [object[]] $Path,
+        [hashtable] $Placement)
 
     if ($Value -is [Collections.IDictionary]) {
+        if ($null -ne $Placement -and $null -ne $Value.PSObject.Properties['Handle'] -and $Value['kind'] -ceq 'view') {
+            Add-R3CliMount $Placement $Value.Handle $Path
+            if ($Value.Handle.SessionId -and $Value.Handle.PSObject.TypeNames -notcontains 'R3Cli.Presentation.TaskHandle') {
+                return @{ kind = 'view'; children = @() }
+            }
+        }
         if ($Value.PSObject.TypeNames -contains 'R3Cli.Presentation.Table') {
             if ($null -eq $Value.R3CliSnapshot) {
                 if ($null -ne $Value.PSObject.Properties['R3CliSchemaInput']) {
@@ -78,7 +85,7 @@ function Resolve-R3CliDescriptionValue {
 
         $resolved = [Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
         foreach ($key in $Value.Keys) {
-            $resolved.Add($key, (Resolve-R3CliDescriptionValue $Value[$key] $Launch $Hints $SemanticFields (@($Path) + @($key))))
+            $resolved.Add($key, (Resolve-R3CliDescriptionValue $Value[$key] $Launch $Hints $SemanticFields (@($Path) + @($key)) $Placement))
         }
         if ($null -ne $Value.PSObject.Properties['R3CliSemanticValue']) {
             if ($null -eq $Value.R3CliDisplayText) { $SemanticFields.Add(@{ Authored = $Value; Resolved = $resolved }) }
@@ -90,7 +97,7 @@ function Resolve-R3CliDescriptionValue {
         $resolved = [Collections.Generic.List[object]]::new()
         $index = 0
         foreach ($item in $Value) {
-            $resolved.Add((Resolve-R3CliDescriptionValue $item $Launch $Hints $SemanticFields (@($Path) + @($index))))
+            $resolved.Add((Resolve-R3CliDescriptionValue $item $Launch $Hints $SemanticFields (@($Path) + @($index)) $Placement))
             $index++
         }
         return ,$resolved.ToArray()
@@ -115,14 +122,14 @@ function Set-R3CliSemanticFieldText {
 }
 
 function ConvertTo-R3CliInput {
-    param([object] $Value, [object] $Launch)
+    param([object] $Value, [object] $Launch, [hashtable] $Placement)
     $component = ConvertTo-R3CliAuthoringItem $Value
     if ($component.PSObject.TypeNames -notcontains 'R3Cli.Presentation.Table' -and
         $component['mode'] -cin @('construct', 'description')) { return $component }
 
     $hints = [Collections.Generic.List[object]]::new()
     $semanticFields = [Collections.Generic.List[object]]::new()
-    $description = Resolve-R3CliDescriptionValue $component $Launch $hints $semanticFields @()
+    $description = Resolve-R3CliDescriptionValue $component $Launch $hints $semanticFields @() $Placement
     if ($semanticFields.Count) { Set-R3CliSemanticFieldText $semanticFields $Launch }
     $inputValue = [ordered]@{
         mode = 'description'
@@ -233,7 +240,9 @@ function New-R3CliLine {
 function New-R3CliView {
     [CmdletBinding()]
     param([Parameter(Position = 0, ValueFromRemainingArguments)][object[]] $Children = @())
-    New-R3CliComponent view @{ children = @($Children | ForEach-Object { ConvertTo-R3CliAuthoringItem $_ }) }
+    $view = New-R3CliComponent view @{ children = @($Children | ForEach-Object { ConvertTo-R3CliAuthoringItem $_ }) }
+    $view | Add-Member -NotePropertyName Handle -NotePropertyValue (New-R3CliReservedHandle)
+    $view
 }
 
 function New-R3CliTitle {
@@ -422,7 +431,11 @@ function New-R3CliStagesDisplay {
     )
     New-R3CliComponent 'stages-display' @{
         title = $Title
-        stages = @($Stages | ForEach-Object { New-R3CliView $_ })
+        stages = @(foreach ($stage in $Stages) {
+            $view = New-R3CliView $stage
+            $view.Handle = New-R3CliReservedHandle task
+            $view
+        })
     }
 }
 

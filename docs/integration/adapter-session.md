@@ -4,7 +4,7 @@ type: concept
 
 # Shell adapter session protocol v1
 
-An adapter uses one duplex connection for one C# presentation session. The [version 1 session schema](../schemas/adapter-session-v1.schema.json) defines the session implemented by the checked-in PowerShell and Nushell facades. Python uses the [[docs/integration/adapters/python/session-v2|v2 session protocol]].
+An adapter uses one duplex connection for one C# presentation session. The [version 1 session schema](../schemas/adapter-session-v1.schema.json) defines the session implemented by the Nushell facade. PowerShell and Python use the [[docs/integration/adapters/python/session-v2|v2 session protocol]].
 
 ## Responsibilities
 

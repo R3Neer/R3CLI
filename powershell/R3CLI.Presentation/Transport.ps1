@@ -21,15 +21,15 @@ function Get-R3CliLaunchSpec {
 }
 
 function New-R3CliProcess {
-    param([object] $Launch, [string[]] $Arguments)
+    param([object] $Launch, [string[]] $Arguments, [switch] $InheritOutput)
 
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.UseShellExecute = $false
     $start.RedirectStandardInput = $true
-    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardOutput = -not $InheritOutput
     $start.RedirectStandardError = $false
     $start.StandardInputEncoding = [Text.UTF8Encoding]::new($false, $true)
-    $start.StandardOutputEncoding = [Text.UTF8Encoding]::new($false, $true)
+    if (-not $InheritOutput) { $start.StandardOutputEncoding = [Text.UTF8Encoding]::new($false, $true) }
 
     if ([IO.Path]::GetExtension($Launch.BridgePath) -ieq '.dll') {
         $start.FileName = $Launch.DotNetPath
@@ -64,8 +64,11 @@ function Close-R3CliTransport {
     if ($State.Closed) { return }
     $State.Closed = $true
     [void] $script:Sessions.Remove($State.Id)
-    if ($script:CurrentSessionId -eq $State.Id) { $script:CurrentSessionId = $null }
-    Stop-R3CliProcess $State.Process
+    [void] $script:SessionOrder.Remove($State.Id)
+    if ($script:CurrentSessionId -eq $State.Id) {
+        $script:CurrentSessionId = if ($script:SessionOrder.Count) { $script:SessionOrder[$script:SessionOrder.Count - 1] }
+    }
+    try { $State.Connection.Client.Dispose() } finally { Stop-R3CliProcess $State.Process }
 }
 
 function ConvertTo-R3CliWireJson {
@@ -105,20 +108,23 @@ function Invoke-R3CliOneShot {
 function Invoke-R3CliRequest {
     param([object] $State, [string] $Operation, [System.Collections.IDictionary] $Fields = @{})
 
-    if ($State.Closed -or $State.Process.HasExited) { throw 'The R3CLI session is closed.' }
+    if ($State.Closed) { throw 'The R3CLI session is closed.' }
+    if ($State.Process.HasExited) {
+        Close-R3CliTransport $State
+        throw 'The R3CLI bridge process has exited.'
+    }
 
-    $State.NextId++
-    $request = [ordered]@{ version = 1; id = $State.NextId; op = $Operation }
+    $nextId = $State.NextId + 1
+    $request = [ordered]@{ version = 2; id = $nextId; op = $Operation }
     foreach ($key in $Fields.Keys) { $request[$key] = $Fields[$key] }
-    $json = ConvertTo-R3CliWireJson $request
+    $bytes = $script:R3CliUtf8.GetBytes((ConvertTo-R3CliWireJson $request) + "`n")
+    if ($bytes.Length -gt $script:R3CliFrameLimit + 1) { throw 'The R3CLI request exceeds the frame limit.' }
     try {
-        $State.Process.StandardInput.WriteLine($json)
-        $State.Process.StandardInput.Flush()
-        $line = $State.Process.StandardOutput.ReadLine()
-        if ($null -eq $line) { throw 'The R3CLI bridge closed without a response.' }
-        $reply = ConvertFrom-Json -InputObject $line -AsHashtable -ErrorAction Stop
-        if ($reply['version'] -ne 1 -or $reply['id'] -ne $State.NextId -or $reply['ok'] -isnot [bool] -or
-            ($reply['ok'] -and $reply['op'] -cne $Operation)) {
+        $State.Connection.Stream.Write($bytes, 0, $bytes.Length)
+        $reply = ConvertFrom-Json -InputObject (Read-R3CliFrame $State.Connection) -AsHashtable -ErrorAction Stop
+        if ($reply -isnot [Collections.IDictionary] -or $reply['version'] -ne 2 -or $reply['id'] -ne $nextId -or
+            $reply['ok'] -isnot [bool] -or ($reply['ok'] -and $reply['op'] -cne $Operation) -or
+            (-not $reply['ok'] -and $reply['error'] -isnot [Collections.IDictionary])) {
             throw 'The R3CLI bridge returned an invalid response.'
         }
     } catch {
@@ -126,6 +132,7 @@ function Invoke-R3CliRequest {
         throw
     }
 
+    $State.NextId = $nextId
     if (-not $reply['ok']) {
         $failure = $reply['error']
         $code = $failure['code']
@@ -138,26 +145,32 @@ function Invoke-R3CliRequest {
 
 function Start-R3CliSession {
     [CmdletBinding()]
-    param([string] $BridgePath, [string] $DotNetPath, [string] $ConfigPath)
+    param([string] $BridgePath, [string] $DotNetPath, [string] $ConfigPath,
+        [ValidateSet('stderr', 'stdout')][string] $Output = 'stderr')
 
     $launch = Get-R3CliLaunchSpec $BridgePath $DotNetPath
     if (-not $ConfigPath) { $ConfigPath = [Environment]::GetEnvironmentVariable('R3CLI_CONFIG') }
-    $arguments = @('--session')
-    if ($ConfigPath) { $arguments += @('--config', (Resolve-Path -LiteralPath $ConfigPath -ErrorAction Stop).ProviderPath) }
+    $fields = @{ output = @{ kind = $Output.ToLowerInvariant() } }
+    if (-not [string]::IsNullOrWhiteSpace($ConfigPath)) {
+        $fields.config = @{ path = (Resolve-Path -LiteralPath $ConfigPath -ErrorAction Stop).ProviderPath }
+    }
+    $local = Open-R3CliLocalConnection $launch
     $state = [pscustomobject]@{
         Id = [Guid]::NewGuid().ToString()
-        Process = New-R3CliProcess $launch $arguments
+        Process = $local.Process
+        Connection = $local.Connection
         Launch = $launch
         NextId = [long]0
         Closed = $false
     }
     try {
-        $null = Invoke-R3CliRequest $state 'open' @{ output = 'stderr' }
+        $null = Invoke-R3CliRequest $state 'open' $fields
     } catch {
         Close-R3CliTransport $state
         throw
     }
     $script:Sessions.Add($state.Id, $state)
+    $script:SessionOrder.Add($state.Id)
     $script:CurrentSessionId = $state.Id
     [pscustomobject]@{ PSTypeName = 'R3Cli.Presentation.Session'; Id = $state.Id }
 }
@@ -169,7 +182,7 @@ function Get-R3CliSessionState {
         if ($Session.PSObject.TypeNames -notcontains 'R3Cli.Presentation.Session') { throw 'Expected an R3CLI session.' }
         $id = $Session.Id
     } else {
-        if ($script:CurrentSessionId -and $script:Sessions[$script:CurrentSessionId].Process.HasExited) {
+        while ($script:CurrentSessionId -and $script:Sessions[$script:CurrentSessionId].Process.HasExited) {
             Close-R3CliTransport $script:Sessions[$script:CurrentSessionId]
         }
         if (-not $script:CurrentSessionId) { $null = Start-R3CliSession }
@@ -183,6 +196,7 @@ function Get-R3CliHandleState {
     param([object] $Handle)
 
     if ($Handle.PSObject.TypeNames -notcontains 'R3Cli.Presentation.ViewHandle') { throw 'Expected an R3CLI view handle.' }
+    if (-not $Handle.SessionId) { throw 'The R3CLI view handle has not been mounted.' }
     if (-not $script:Sessions.ContainsKey($Handle.SessionId)) { throw 'The session that owns this R3CLI view is closed.' }
     $script:Sessions[$Handle.SessionId]
 }
@@ -220,9 +234,13 @@ function Show-R3Cli {
     process { foreach ($item in $InputObject) { $content.Add($item) } }
     end {
         $state = Get-R3CliSessionState $Session
-        $inputs = @($content | ForEach-Object { ConvertTo-R3CliInput $_ $state.Launch })
-        $reply = Invoke-R3CliRequest $state 'show' @{ inputs = $inputs }
-        [pscustomobject]@{ PSTypeName = 'R3Cli.Presentation.ViewHandle'; Id = $reply['handle']; SessionId = $state.Id }
+        $kind = if ($content.Count -eq 1 -and $content[0] -is [Collections.IDictionary] -and
+            $content[0]['kind'] -cin @('activity-display', 'progress-display')) { 'task' } else { 'view' }
+        $reply = Set-R3CliPlacement $state 'show' $content @{ rootKind = $kind }
+        $handle = New-R3CliReservedHandle $kind
+        $handle.Id = $reply['handle']
+        $handle.SessionId = $state.Id
+        $handle
     }
 }
 
@@ -237,9 +255,7 @@ function Update-R3Cli {
     process { foreach ($item in $InputObject) { $content.Add($item) } }
     end {
         $state = Get-R3CliHandleState $Handle
-        $inputs = @($content | ForEach-Object { ConvertTo-R3CliInput $_ $state.Launch })
-        $reply = Invoke-R3CliRequest $state 'update' @{ handle = $Handle.Id; inputs = $inputs }
-        if ($reply['handle'] -cne $Handle.Id) { throw 'The R3CLI bridge changed a view handle during update.' }
+        $null = Set-R3CliPlacement $state 'update' $content @{ handle = $Handle.Id }
         $Handle
     }
 }

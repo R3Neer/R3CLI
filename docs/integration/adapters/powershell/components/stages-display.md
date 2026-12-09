@@ -8,17 +8,18 @@ Show several related operations as a single display. See [[docs/presentation/com
 
 ## Responsibilities
 
-Lay out child task snapshots in the order supplied by the caller.
+Lay out independently addressable child tasks in the order supplied by the caller.
 
 ## API contract
 
 ```text
 New-R3CliStagesDisplay <Title> [-Stages <object[]>]
+Get-R3CliStageHandle <StagesDisplay> <Index>
 ```
 
 ## Rules
 
-Pass activity and progress displays in display order. Replace the containing group to change an individual stage.
+Pass activity and progress displays in display order. Use its zero-based index to obtain a stage handle. After showing the display, replace a stage with exactly one activity or progress display. Use `Close-R3Cli` to freeze its current state.
 
 ## Example
 
@@ -29,7 +30,11 @@ Import-Module ./powershell/R3CLI.Presentation/R3CLI.Presentation.psd1
 
 $stages = @((New-R3CliActivityDisplay Scan -State succeeded),
             (New-R3CliProgressDisplay Copy 2 5))
-New-R3CliStagesDisplay Import -Stages $stages | Show-R3Cli | Out-Null
+$display = New-R3CliStagesDisplay Import -Stages $stages
+$group = Show-R3Cli $display
+$copy = Get-R3CliStageHandle $display 1
+Update-R3Cli $copy (New-R3CliProgressDisplay Copy 5 5 -State succeeded) | Out-Null
+Close-R3Cli $group
 ```
 
-`Scan` appears as complete and `Copy` appears at 40%.
+`Scan` stays complete while `Copy` moves from 40% to completion.

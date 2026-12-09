@@ -109,28 +109,30 @@ function Invoke-Dropcheck {
 
         $live = $settings.Format -ceq 'human' -and $settings.Operation -ceq 'verify'
         if ($live) {
-            $session = Start-R3CliSession -BridgePath $Bridge
-            $stages = Show-R3Cli (New-DropcheckStages running pending pending) -Session $session
-            $scan = Show-R3Cli (New-R3CliActivityDisplay 'Reading manifest' -Spinner (New-R3CliSpinner)) -Session $session
+            $output = if ($env:DROPCHECK_HUMAN_OUTPUT -ceq 'stdout') { 'stdout' } else { 'stderr' }
+            $session = Start-R3CliSession -BridgePath $Bridge -Output $output
+            $steps = New-DropcheckStages
+            $stages = Show-R3Cli $steps -Session $session
+            $readStage = Get-R3CliStageHandle $steps 0
+            $checkStage = Get-R3CliStageHandle $steps 1
+            $summaryStage = Get-R3CliStageHandle $steps 2
         }
         try {
             $manifest = Read-DropcheckManifest $settings.Manifest
         } catch {
             if ($live) {
-                Remove-R3Cli $scan
-                $null = Update-R3Cli $stages (New-DropcheckStages failed pending pending)
+                $null = Update-R3Cli $readStage (New-R3CliActivityDisplay 'Read manifest' -State failed)
                 Close-R3Cli $stages
             }
             Write-DropcheckError Dropcheck.InvalidManifest $_.Exception.Message $Bridge $session
             return 2
         }
         if ($live) {
-            Remove-R3Cli $scan
-            $null = Update-R3Cli $stages (New-DropcheckStages succeeded running pending)
-            $null = Show-R3Cli (New-R3CliActivity 'Verifying the declared files.') -Session $session
+            $null = Update-R3Cli $readStage (New-R3CliActivityDisplay 'Read manifest' -State succeeded)
+            Close-R3Cli $readStage
             $clock = [Diagnostics.Stopwatch]::new()
             [long] $bytes = 0
-            $progress = Show-R3Cli (New-DropcheckProgress 0 $manifest.Files.Count $manifest.Files[0].Path $settings.Compact 0 $clock.Elapsed) -Session $session
+            $null = Update-R3Cli $checkStage (New-DropcheckProgress 0 $manifest.Files.Count $manifest.Files[0].Path 0 $clock.Elapsed -Compact:$settings.Compact)
         }
 
         $files = for ($index = 0; $index -lt $manifest.Files.Count; $index++) {
@@ -140,7 +142,7 @@ function Invoke-Dropcheck {
                 continue
             }
             if ($live -and $index -gt 0) {
-                $null = Update-R3Cli $progress (New-DropcheckProgress $index $manifest.Files.Count $file.Path $settings.Compact $bytes $clock.Elapsed)
+                $null = Update-R3Cli $checkStage (New-DropcheckProgress $index $manifest.Files.Count $file.Path $bytes $clock.Elapsed -Compact:$settings.Compact)
             }
             if ($live -and $settings.PaceMs -gt 0) { Start-Sleep -Milliseconds $settings.PaceMs }
 
@@ -156,9 +158,9 @@ function Invoke-Dropcheck {
         $issues = @($files | Where-Object { $null -ne $_.Code }).Count -gt 0
         if ($live) {
             $checkState = if ($issues) { 'failed' } else { 'succeeded' }
-            $null = Update-R3Cli $progress (New-DropcheckProgress $manifest.Files.Count $manifest.Files.Count 'Complete' $settings.Compact $bytes $clock.Elapsed)
-            Remove-R3Cli $progress
-            $null = Update-R3Cli $stages (New-DropcheckStages succeeded $checkState running)
+            $null = Update-R3Cli $checkStage (New-DropcheckProgress $manifest.Files.Count $manifest.Files.Count 'Complete' $bytes $clock.Elapsed -State $checkState -Compact:$settings.Compact)
+            Close-R3Cli $checkStage
+            $null = Update-R3Cli $summaryStage (New-R3CliActivityDisplay 'Summarize' -Spinner (New-R3CliSpinner))
         }
 
         if ($settings.Format -ceq 'data') {
@@ -173,11 +175,9 @@ function Invoke-Dropcheck {
                 if ($live) {
                     $verified = @($files | Where-Object Kind -CEQ verified).Count
                     $metrics = New-DropcheckMetrics $verified $manifest.Files.Count $bytes $clock.Elapsed
-                    $null = Update-R3Cli $stages (New-R3CliView -Children @(
-                        (New-DropcheckStages succeeded $checkState succeeded)
-                        $metrics
-                    ))
+                    $null = Update-R3Cli $summaryStage (New-R3CliActivityDisplay 'Summarize' -State succeeded)
                     Close-R3Cli $stages
+                    $null = Show-R3Cli $metrics -Session $session
                 } else {
                     $session = Start-R3CliSession -BridgePath $Bridge
                 }

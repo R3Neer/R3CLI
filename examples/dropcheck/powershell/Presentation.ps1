@@ -166,17 +166,16 @@ function New-DropcheckReport {
 }
 
 function New-DropcheckStages {
-    param([string] $Read, [string] $Check, [string] $Summarize)
-
     New-R3CliStagesDisplay 'Verify delivery' -Stages @(
-        (New-R3CliActivityDisplay 'Read manifest' -State $Read)
-        (New-R3CliActivityDisplay 'Check files' -State $Check)
-        (New-R3CliActivityDisplay 'Summarize' -State $Summarize)
+        (New-R3CliActivityDisplay 'Read manifest' -Spinner (New-R3CliSpinner))
+        (New-R3CliActivityDisplay 'Check files' -State pending)
+        (New-R3CliActivityDisplay 'Summarize' -State pending)
     )
 }
 
 function New-DropcheckProgress {
-    param([long] $Completed, [long] $Total, [string] $File, [bool] $Compact, [long] $Bytes, [TimeSpan] $Elapsed)
+    param([long] $Completed, [long] $Total, [string] $File, [long] $Bytes, [TimeSpan] $Elapsed,
+        [string] $State = 'running', [switch] $Compact)
 
     $invariant = [Globalization.CultureInfo]::InvariantCulture
     $milliseconds = $Elapsed.TotalMilliseconds.ToString('0', $invariant)
@@ -187,12 +186,9 @@ function New-DropcheckProgress {
     }
     $detail = "$File | $milliseconds ms | $rate B/s"
     if ($Compact) {
-        return New-R3CliView -Children @(
-            (New-R3CliProgressBar $Completed $Total)
-            (New-R3CliSubtext $detail)
-        )
+        return New-R3CliProgressDisplay 'Check files' $Completed $Total -State $State -Unit files
     }
-    New-R3CliProgressDisplay 'Check files' $Completed $Total -Unit files -Detail $detail
+    New-R3CliProgressDisplay 'Check files' $Completed $Total -State $State -Unit files -Detail $detail
 }
 
 function New-DropcheckMetrics {

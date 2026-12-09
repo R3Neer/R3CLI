@@ -161,6 +161,35 @@ try {
 
     Remove-R3Cli $view
     Remove-R3Cli $view
+
+    $child = New-R3CliView 'Initial nested content'
+    $childHandle = Get-R3CliViewHandle $child
+    $group = Show-R3Cli $child
+    $childId = $childHandle.Id
+    if (-not $childId -or $childId -ceq $group.Id) { throw 'Expected a separate nested handle.' }
+    $null = Update-R3Cli $childHandle 'Current nested content'
+    $null = Update-R3Cli $group 'Reordered parent' $child
+    if ($childHandle.Id -cne $childId) { throw 'The nested handle changed after reordering.' }
+    $null = Update-R3Cli $childHandle 'Updated after reorder'
+    Close-R3Cli $group
+    try {
+        $null = Update-R3Cli $childHandle 'Rejected nested update'
+        throw 'A closed group accepted an update to a child.'
+    } catch {
+        if ($_.FullyQualifiedErrorId -notlike 'View.Closed*') { throw }
+    }
+
+    $nextChild = New-R3CliView 'Child to remove'
+    $nextHandle = Get-R3CliViewHandle $nextChild
+    $nextGroup = Show-R3Cli $nextChild
+    Remove-R3Cli $nextGroup
+    try {
+        $null = Update-R3Cli $nextHandle 'Rejected nested update'
+        throw 'A removed group accepted an update to a child.'
+    } catch {
+        if ($_.FullyQualifiedErrorId -notlike 'View.Removed*') { throw }
+    }
+
     New-R3CliWarning 'PowerShell session still responsive' | Show-R3Cli | Out-Null
 } finally {
     Stop-R3CliSession -Session $session
@@ -689,6 +718,9 @@ class PresentationAdapters(unittest.TestCase):
             "PowerShell replacement", "PowerShell session still responsive",
         ):
             self.assertIn(visible, stderr)
+        self.assertIn("Current nested content", stderr.partition("Reordered parent")[2])
+        self.assertIn("Updated after reorder", stderr)
+        self.assertNotIn("Rejected nested update", stderr)
         self.assertNotIn("PowerShell rejected closed update", stderr)
         self.assertNotIn("2048", stderr)
 
