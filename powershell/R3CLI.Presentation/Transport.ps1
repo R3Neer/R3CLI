@@ -27,9 +27,12 @@ function New-R3CliProcess {
     $start.UseShellExecute = $false
     $start.RedirectStandardInput = $true
     $start.RedirectStandardOutput = -not $InheritOutput
-    $start.RedirectStandardError = $false
+    $start.RedirectStandardError = -not $InheritOutput
     $start.StandardInputEncoding = [Text.UTF8Encoding]::new($false, $true)
-    if (-not $InheritOutput) { $start.StandardOutputEncoding = [Text.UTF8Encoding]::new($false, $true) }
+    if (-not $InheritOutput) {
+        $start.StandardOutputEncoding = $script:R3CliUtf8
+        $start.StandardErrorEncoding = $script:R3CliUtf8
+    }
 
     if ([IO.Path]::GetExtension($Launch.BridgePath) -ieq '.dll') {
         $start.FileName = $Launch.DotNetPath
@@ -89,15 +92,26 @@ function Invoke-R3CliOneShot {
 
     $process = New-R3CliProcess $Launch (@($Operation) + @($Arguments | Where-Object { $null -ne $_ }))
     try {
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
         $process.StandardInput.Write($Json)
         $process.StandardInput.Close()
-        $response = $process.StandardOutput.ReadToEnd()
-        $process.WaitForExit()
+        if (-not $process.WaitForExit(30000)) {
+            throw [Management.Automation.ErrorRecord]::new(
+                [TimeoutException]::new("R3CLI bridge $Operation did not finish within 30 seconds."),
+                'Bridge.Transport', 'OperationTimeout', $Operation)
+        }
+        $response = $stdout.GetAwaiter().GetResult()
+        $details = $stderr.GetAwaiter().GetResult().Trim()
         if ($process.ExitCode -ne 0) {
-            throw "R3CLI bridge $Operation failed with exit code $($process.ExitCode)."
+            if (-not $details) { $details = "R3CLI bridge $Operation failed with exit code $($process.ExitCode)." }
+            throw [Management.Automation.ErrorRecord]::new(
+                [ArgumentException]::new($details), 'Bridge.InvalidInput', 'InvalidData', $Operation)
         }
         if ([string]::IsNullOrWhiteSpace($response)) {
-            throw "R3CLI bridge $Operation returned no response."
+            throw [Management.Automation.ErrorRecord]::new(
+                [IO.InvalidDataException]::new("R3CLI bridge $Operation returned no response."),
+                'Bridge.Protocol', 'InvalidData', $Operation)
         }
         $response.Trim()
     } finally {
@@ -150,15 +164,33 @@ function Invoke-R3CliRequest {
 function Start-R3CliSession {
     [CmdletBinding()]
     param([string] $BridgePath, [string] $DotNetPath, [string] $ConfigPath,
-        [ValidateSet('stderr', 'stdout')][string] $Output = 'stderr')
+        [object] $Configuration, [ValidateSet('stderr', 'stdout')][string] $Output = 'stderr',
+        [ValidateNotNullOrWhiteSpace()][string] $OutputFile)
 
     Assert-R3CliMutable
-    $launch = Get-R3CliLaunchSpec $BridgePath $DotNetPath
-    if (-not $ConfigPath) { $ConfigPath = [Environment]::GetEnvironmentVariable('R3CLI_CONFIG') }
-    $fields = @{ output = @{ kind = $Output.ToLowerInvariant() } }
-    if (-not [string]::IsNullOrWhiteSpace($ConfigPath)) {
-        $fields.config = @{ path = (Resolve-Path -LiteralPath $ConfigPath -ErrorAction Stop).ProviderPath }
+    if ($PSBoundParameters.ContainsKey('Configuration')) {
+        if ($PSBoundParameters.ContainsKey('ConfigPath')) { throw 'Choose Configuration or ConfigPath.' }
+        if ($null -eq $Configuration -or
+            $Configuration.PSObject.TypeNames -notcontains 'R3Cli.Presentation.OutputConfiguration') {
+            throw 'Expected preferences created by New-R3CliOutputConfiguration.'
+        }
+    } elseif ($ConfigPath -and -not [string]::IsNullOrWhiteSpace($ConfigPath)) {
+        $Configuration = New-R3CliOutputConfiguration -Path $ConfigPath
+    } elseif (-not $ConfigPath) {
+        $Configuration = New-R3CliOutputConfiguration -FromEnvironment
+    } else {
+        $Configuration = New-R3CliOutputConfiguration
     }
+
+    $fields = @{ output = @{ kind = $Output.ToLowerInvariant() }; config = @{} }
+    if ($OutputFile) {
+        if ($Output -ieq 'stdout') { throw 'Choose stdout or an output file.' }
+        $fields.output = @{ kind = 'file'; path = Resolve-R3CliFileSystemPath $OutputFile }
+    }
+    if ($Configuration.Path) { $fields.config.path = $Configuration.Path }
+    if ($Configuration.TerminalBackground) { $fields.config.terminalBackground = $Configuration.TerminalBackground }
+
+    $launch = Get-R3CliLaunchSpec $BridgePath $DotNetPath
     $local = Open-R3CliLocalConnection $launch
     $state = [pscustomobject]@{
         Id = [Guid]::NewGuid().ToString()

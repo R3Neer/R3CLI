@@ -736,6 +736,12 @@ class PresentationAdapters(unittest.TestCase):
         for text in ("Remaining: 7", "Colored: 7", "Bound view: 5"):
             self.assertNotIn(text, stderr)
 
+    def test_powershell_configuration_file_destination_and_bridge_errors(self):
+        source = (ROOT / "tests" / "PowerShell.Presentation.Configuration.ps1").read_text(encoding="utf-8")
+        output, stderr = self.run_powershell(source, "-Config", str(self.config))
+        self.assertEqual({"adapter": "powershell", "configuration": "ok", "destination": "ok"}, output)
+        self.assertEqual("", stderr)
+
     def test_powershell_construction_and_result_authoring(self):
         source = (ROOT / "tests" / "PowerShell.Presentation.Construction.ps1").read_text(encoding="utf-8")
         output, stderr = self.run_powershell(

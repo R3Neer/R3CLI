@@ -10,17 +10,30 @@ Import R3CLI.Presentation for native PowerShell component construction and the s
 
 ## Rules
 
-Provide the bridge executable or DLL through Start-R3CliSession or R3CLI_BRIDGE. DLL launches use DotNetPath, R3CLI_DOTNET or dotnet on PATH. Pass `-ConfigPath` to select a TOML file. With an available bridge, `Show-R3Cli` can create the default session on its first call. Human output goes to stderr by default. Use `Start-R3CliSession -Output stdout` for human output on stdout. An eligible terminal supports colour and in-place animation. Redirected output contains stable text snapshots.
+Provide the bridge executable or DLL through `Start-R3CliSession -BridgePath` or `R3CLI_BRIDGE`. DLL launches use `-DotNetPath`, `R3CLI_DOTNET` or `dotnet` on PATH. With an available bridge, `Show-R3Cli` can open a session on its first call.
+
+Human output goes to stderr by default. Choose stdout with `-Output stdout` or a new file with `-OutputFile <Path>`. File output uses stable UTF-8 snapshots. An existing file raises `Output.Invalid` and keeps its contents. An eligible terminal supports colour and in-place animation. Redirected output uses stable snapshots.
 
 Construct components with `New-R3Cli` commands. `Show-R3Cli` accepts components from the pipeline and returns a root handle. Get a child handle with `Get-R3CliViewHandle` or a stage handle with `Get-R3CliStageHandle`. Once mounted, both support `Update-R3Cli`, `Close-R3Cli` and `Remove-R3Cli`. Closing freezes a group and its descendants. Removing invalidates the group and its descendants. `Stop-R3CliSession` and module removal release their connections.
 
-Use `ConvertTo-R3CliJson` for descriptions. Use `ConvertTo-R3CliResult` to validate and write portable data from PowerShell values. `ConvertTo-R3CliTableResult` writes captured table rows and `ConvertTo-R3CliTreeResult` writes node fields and their hierarchy. Supply `-Schema` for an inline schema, or both `-Schema` and `-SchemaId` for a named schema.
+Use `ConvertTo-R3CliJson` for descriptions. Invalid input in the one-shot codecs raises `Bridge.InvalidInput` with the core's validation message. Use `ConvertTo-R3CliResult` to validate and write portable data from PowerShell values. `ConvertTo-R3CliTableResult` writes captured table rows and `ConvertTo-R3CliTreeResult` writes node fields and their hierarchy. Supply `-Schema` for an inline schema, or both `-Schema` and `-SchemaId` for a named schema.
 
 `ConvertFrom-R3CliResult` projects data to native values when they can represent it exactly. Use `-PreserveTypes` to retain semantic values and `-SchemaResolver` to resolve a local named schema. Supported native dates, durations and bytes can be passed directly to the result encoder. Use `New-R3CliSemanticValue` when a value needs a declared meaning such as a byte count or ratio.
 
+## Output configuration
+
+Pass a selection created by `New-R3CliOutputConfiguration` to `Start-R3CliSession -Configuration`.
+
+- With no arguments, the selection uses the built-in defaults independently of the environment.
+- `-Path <Path>` selects a TOML file. A relative path resolves from the PowerShell location.
+- `-FromEnvironment` reads `R3CLI_CONFIG`. An unset or blank variable selects the defaults.
+- `-TerminalBackground '#RRGGBB'` provides the known terminal background for automatic theme selection. An explicit theme in the TOML takes precedence.
+
+The bridge validates the selected TOML when the session opens. Invalid or unreadable TOML raises `Configuration.Invalid`. Open a session with an explicit default selection to report that error using the default presentation. For callers that omit `-Configuration`, `-ConfigPath` selects a file directly and the session otherwise reads `R3CLI_CONFIG`.
+
 ## Bound presentation and task completion
 
-Create state with `New-R3CliState`, read its current value through `.Value`, and publish changes with `Set-R3CliState`. The bound constructors mirror the corresponding components.
+Create state with `New-R3CliState`, read its current value through the read-only `.Value` property, and publish changes with `Set-R3CliState`. The bound constructors mirror the corresponding components.
 
 | Constructor | Callback and options |
 |---|---|
@@ -40,7 +53,8 @@ A task display shown on its own or a stage obtained with `Get-R3CliStageHandle` 
 
 ```powershell
 Import-Module ./powershell/R3CLI.Presentation/R3CLI.Presentation.psd1
-$session = Start-R3CliSession -BridgePath ./R3Cli.Bridge.dll -Output stdout
+$preferences = New-R3CliOutputConfiguration -FromEnvironment
+$session = Start-R3CliSession -BridgePath ./R3Cli.Bridge.dll -Output stdout -Configuration $preferences
 try {
     $remaining = New-R3CliState 3
     $status = New-R3CliBoundView $remaining {

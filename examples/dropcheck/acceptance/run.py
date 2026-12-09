@@ -272,7 +272,7 @@ class Acceptance(unittest.TestCase):
             self.assertNotIn("\x1b", redirected.stdout)
 
     def require_configuration_api(self):
-        if self.language not in {"csharp", "python"}:
+        if self.language not in {"csharp", "python", "powershell"}:
             self.skipTest("This adapter does not provide the configuration convenience API")
 
     def test_environment_configuration_uses_defaults_when_blank(self):
@@ -312,9 +312,11 @@ class Acceptance(unittest.TestCase):
         manifest = self.fixtures / "valid" / "manifest.json"
         invalid = self.scratch / "invalid-config.toml"
         invalid.write_text('[output]\ncolour = "unknown"\n', encoding="utf-8")
+        malformed = self.scratch / "malformed-config.toml"
+        malformed.write_text('[output\ncolour = "never"\n', encoding="utf-8")
         missing = self.scratch / "missing-config.toml"
 
-        for configuration in (invalid, missing):
+        for configuration in (invalid, malformed, missing):
             with self.subTest(configuration=configuration):
                 result = self.invoke(
                     "inspect", manifest, config=configuration, status=2

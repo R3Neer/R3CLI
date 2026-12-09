@@ -179,7 +179,8 @@ function New-DropcheckProgress {
     if ($Frame.Compact) {
         New-R3CliProgressBar $Frame.Completed $Frame.Total
     } else {
-        New-R3CliProgressDisplay 'Verify delivery' $Frame.Completed $Frame.Total -Unit files
+        $progress = New-R3CliTaskProgress $Frame.Completed $Frame.Total -Unit files
+        New-R3CliProgressDisplay 'Verify delivery' -Progress $progress
     }
 
     $leader = New-R3CliTabLeader 15 '.'

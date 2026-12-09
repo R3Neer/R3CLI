@@ -56,7 +56,7 @@ using var output = Output.Use(StandardChannel.Stderr, configuration);
 new Warning("The project has local changes.").Show();
 ```
 
-In Python, pass a path or `OutputConfiguration.from_environment()` as `Session(config=...)`. The [[docs/integration/adapters/python/session-v2|v2 session]] sends the selection in its opening request. The [[docs/integration/adapter-session|v1 bridge]] accepts `--session --config <path>`. Both use built-in defaults when no file is selected.
+In Python, pass a path or `OutputConfiguration.from_environment()` as `Session(config=...)`. In PowerShell, create a selection with `New-R3CliOutputConfiguration` and optionally supply `-Path` or `-FromEnvironment`. Pass the selection to `Start-R3CliSession -Configuration`. PowerShell resolves relative paths from its current location. Both adapters send the selection in the [[docs/integration/adapters/python/session-v2|v2 opening request]]. The [[docs/integration/adapter-session|Nushell bridge]] accepts `--session --config <path>`. All use built-in defaults when no file is selected.
 
 ## Reference
 

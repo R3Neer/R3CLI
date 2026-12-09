@@ -2,20 +2,22 @@ function New-R3CliState {
     [CmdletBinding()]
     param([Parameter(Mandatory, Position = 0)][AllowNull()][object] $Value)
 
-    $state = [pscustomobject]@{
-        PSTypeName = 'R3Cli.Presentation.State'
-        R3CliStateId = [Guid]::NewGuid().ToString('N')
-        R3CliStateValue = $Value
-    }
-    $state.PSObject.Properties.Add([psscriptproperty]::new('Value', { ,$this.R3CliStateValue }))
+    $state = [pscustomobject]@{ PSTypeName = 'R3Cli.Presentation.State' }
+    $storage = @{ Value = $Value }
+    $getter = { ,$storage.Value }.GetNewClosure()
+    $state.PSObject.Properties.Add([psscriptproperty]::new('Value', $getter))
+    $script:StateValues.Add($state.PSObject, $storage)
     $state
 }
 
-function Assert-R3CliState {
+function Get-R3CliStateStorage {
     param([object] $Source)
-    if ($Source.PSObject.TypeNames -notcontains 'R3Cli.Presentation.State') {
+
+    $storage = $null
+    if (-not $script:StateValues.TryGetValue($Source.PSObject, [ref] $storage)) {
         throw 'Expected a state created by New-R3CliState.'
     }
+    $storage
 }
 
 function Assert-R3CliMutable {
@@ -30,14 +32,14 @@ function Set-R3CliState {
     )
 
     Assert-R3CliMutable
-    Assert-R3CliState $Source
-    $Source.R3CliStateValue = $Value
+    $storage = Get-R3CliStateStorage $Source
+    $storage.Value = $Value
     $failure = $null
     foreach ($session in @($script:Sessions.Values)) {
         $updates = [Collections.Generic.List[object]]::new()
         try {
             foreach ($slot in $session.Bindings.GetEnumerator()) {
-                if ($slot.Value.Source.R3CliStateId -cne $Source.R3CliStateId) { continue }
+                if (-not [object]::ReferenceEquals($slot.Value.Source.PSObject, $Source.PSObject)) { continue }
                 $inputValue = ConvertTo-R3CliBindingInput $slot.Value $session.Launch
                 $updates.Add(@{ binding = $slot.Key; input = $inputValue })
             }
@@ -55,7 +57,7 @@ function New-R3CliBinding {
     param([object] $Source, [string] $Kind, [scriptblock] $Build, [hashtable] $Options = @{})
 
     if ($script:RenderingBinding) { throw 'An R3CLI binding callback cannot introduce another binding.' }
-    Assert-R3CliState $Source
+    $null = Get-R3CliStateStorage $Source
     $node = New-R3CliComponent $(if ($Kind -ceq 'view-content') { 'view' } else { $Kind })
     $binding = @{ Source = $Source; Kind = $Kind; Build = $Build; Options = $Options }
     $node.PSObject.Properties.Add([psnoteproperty]::new('R3CliBinding', $binding))
@@ -127,7 +129,7 @@ function ConvertTo-R3CliBindingInput {
     $script:RenderingBinding = $true
     $ErrorActionPreference = 'Stop'
     try {
-        $value = $Binding.Source.R3CliStateValue
+        $value = (Get-R3CliStateStorage $Binding.Source).Value
         $build = $Binding.Build
         $options = $Binding.Options
         if ($Binding.Kind -ceq 'view-content') {

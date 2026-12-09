@@ -410,20 +410,27 @@ function New-R3CliActivityDisplay {
 }
 
 function New-R3CliProgressDisplay {
-    [CmdletBinding()]
+    [CmdletBinding(DefaultParameterSetName = 'Counts')]
     param(
         [Parameter(Mandatory, Position = 0)][string] $Title,
-        [Parameter(Mandatory, Position = 1)][long] $Completed,
-        [Parameter(Mandatory, Position = 2)][long] $Total,
-        [string] $Unit,
+        [Parameter(Mandatory, Position = 1, ParameterSetName = 'Counts')][long] $Completed,
+        [Parameter(Mandatory, Position = 2, ParameterSetName = 'Counts')][long] $Total,
+        [Parameter(ParameterSetName = 'Counts')][string] $Unit,
+        [Parameter(Mandatory, ParameterSetName = 'Progress')][Collections.IDictionary] $Progress,
         [string] $State = 'running',
         [string] $Detail,
         [System.Collections.IDictionary] $Spinner,
         [System.Collections.IDictionary] $Diagnostic
     )
     $fields = New-R3CliTaskFields $PSBoundParameters $Title $State
-    $fields.progress = @{ completed = $Completed; total = $Total }
-    if ($PSBoundParameters.ContainsKey('Unit')) { $fields.progress.unit = $Unit }
+    if ($PSCmdlet.ParameterSetName -ceq 'Counts') {
+        $options = @{}
+        if ($PSBoundParameters.ContainsKey('Unit')) { $options.Unit = $Unit }
+        $Progress = New-R3CliTaskProgress $Completed $Total @options
+    } else {
+        Assert-R3CliKnownTaskProgress $Progress
+    }
+    $fields.progress = [ordered]@{} + $Progress
     New-R3CliComponent 'progress-display' $fields
 }
 

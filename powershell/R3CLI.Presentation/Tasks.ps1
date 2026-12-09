@@ -2,15 +2,24 @@ function New-R3CliTaskProgress {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory, Position = 0)][long] $Completed,
-        [Parameter(Mandatory, Position = 1)][long] $Total,
+        [Parameter(Position = 1)][Nullable[long]] $Total,
         [string] $Unit
     )
 
-    if ($Completed -lt 0 -or $Total -lt $Completed) { throw 'Task progress requires 0 <= completed <= total.' }
+    if ($Completed -lt 0 -or ($null -ne $Total -and $Total -lt $Completed)) { throw 'Task progress requires 0 <= completed <= total.' }
     $progress = [ordered]@{ completed = $Completed; total = $Total }
     if ($PSBoundParameters.ContainsKey('Unit')) { $progress.unit = $Unit }
     $progress.PSObject.TypeNames.Insert(0, 'R3Cli.Presentation.TaskProgress')
     $progress
+}
+
+function Assert-R3CliKnownTaskProgress {
+    param([Collections.IDictionary] $Progress)
+
+    if ($Progress.PSObject.TypeNames -notcontains 'R3Cli.Presentation.TaskProgress') {
+        throw 'Expected progress created by New-R3CliTaskProgress.'
+    }
+    if ($null -eq $Progress['total']) { throw 'Determinate task progress requires a known total.' }
 }
 
 function Complete-R3CliTask {
@@ -30,9 +39,7 @@ function Complete-R3CliTask {
         $state = Get-R3CliHandleState $Handle
         $fields = @{ handle = $Handle.Id; outcome = $Outcome.ToLowerInvariant() }
         if ($null -ne $Progress) {
-            if ($Progress.PSObject.TypeNames -notcontains 'R3Cli.Presentation.TaskProgress') {
-                throw 'Expected progress created by New-R3CliTaskProgress.'
-            }
+            Assert-R3CliKnownTaskProgress $Progress
             $fields.progress = $Progress
         }
         if ($null -ne $Diagnostic) {

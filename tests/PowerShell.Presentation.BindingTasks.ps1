@@ -8,6 +8,9 @@ Import-Module -Name $Module
 $session = Start-R3CliSession -BridgePath $Bridge -DotNetPath $DotNet -ConfigPath $Config
 try {
     $source = New-R3CliState 2
+    if ($source.PSObject.Properties['R3CliStateValue'] -or $source.PSObject.Properties['Value'].IsSettable) {
+        throw 'State must publish changes through Set-R3CliState.'
+    }
     $text = New-R3CliBoundText $source -Format { param($value) "Remaining: $value" }
     $subtext = New-R3CliBoundSubtext $source -Format {
         param($value)
