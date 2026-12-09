@@ -33,17 +33,17 @@ Capture conversions and consumer callback results at their specified boundary. M
 
 Use R3CLI coordination for Show, Update, Close and Remove. Do not create a concurrent Spectre LiveDisplay/Status/Progress operation per ViewHandle. A group may freeze independently of other active groups, and child identities follow the View contract. Spectre's high-level live callbacks do not supply those semantics directly.
 
-Do not delegate owned-region management directly to LiveDisplay. In the reviewed stable version 0.57.2, LiveRenderable.PositionCursor may call EraseInDisplay(2), ClearScrollback and CursorHome when its previous shape exceeds the resized terminal dimensions. That behavior violates the contract against clearing unrelated screen content/history. Use compatible static rendering and ANSI operations under R3CLI's region coordinator; do not depend on private Spectre live classes or fork them into the public model.
+Do not delegate owned-region management directly to LiveDisplay. In the pinned version 0.57.2, LiveRenderable.PositionCursor may call EraseInDisplay(2), ClearScrollback and CursorHome when its previous shape exceeds the resized terminal dimensions. That behavior violates the contract against clearing unrelated screen content/history. Use compatible static rendering and ANSI operations under R3CLI's region coordinator; do not depend on private Spectre live classes or fork them into the public model.
 
 Coordinate frame selection, refresh, physical terminal ownership and stable fallback in R3CLI. Disabling colour does not disable all cursor capability, and enabling colour does not grant it. [[docs/presentation/output/capabilities|Capabilities]] owns effective policy. Background queries and theme matching require our separate bounded, input-coordinated mechanism.
 
 ### Dependency and verification boundary
 
-The source audit baseline is Spectre.Console 0.57.2, not a declaration that a package is installed or a runtime project now exists. Choose and pin the actual package version with the implementation baseline, then recheck the relevant behavior on upgrades. The selected dependency is the full Spectre.Console rendering/detection package; its separate ANSI package supplies low-level functionality underneath it. No CLI-parser dependency is selected by this decision.
+The C# project pins Spectre.Console 0.57.2 for rendering and capability detection. Its ANSI package supplies low-level functionality underneath it. Rerun the presentation acceptance checks when upgrading the dependency.
 
 The reviewed project declares IsAotCompatible for modern target frameworks and uses the MIT license. Those facts do not prove our own Native AOT publication, startup cost, package size or rendering performance. Validate those on the implementation, alongside Windows and supported native shells.
 
-Before accepting the integration, verify independently redirected stdout/stderr, files/strings/wrapped writers, plain strings containing markup-like text, Unicode/control handling, exact table/tree layout, narrow/zero widths, nested handles, partial Close/Remove, resize and overflow, concurrent updates, cancellation/disposal, stable logs and clean structured output. Compare rendered behavior against our contracts, not merely a Spectre snapshot.
+The [[docs/integration/presentation-implementation|verification guide]] links the checks for channel redirection, writers, layout, handles and terminal repaint.
 
 ## Example
 

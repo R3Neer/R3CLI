@@ -67,7 +67,7 @@ The preview shows the semantic arrangement. Browser rendering is illustrative; i
 
 ### Layout
 
-Render an optional count as 3. Project. No gap between heading and rule. Root with nested sections uses ═; level two and flat roots use ─; level three and deeper use -. Indent bodies normally by two cells.
+Render an optional count as 3. Project. The rule extends four terminal cells beyond the widest rendered heading row, including its count, capped at the available width. No gap between heading and rule. Root with nested sections uses ═; level two and flat roots use ─; level three and deeper use -. Indent bodies normally by two cells.
 
 Place one empty line before each subsection heading, including a subsection that is the first child directly after its parent heading and rule. After a complete section or subsection, request one empty line before the next block. Adjacent and nested automatic gaps collapse to one empty line; a subsection lower gap and the next subsection upper gap never add together. A parent and its final subsection likewise share the same lower gap. Do not insert an extra trailing child gap when no following content exists; complete-response spacing handles the outer boundary.
 

@@ -4,7 +4,7 @@ type: index
 
 # Presentation
 
-Presentation Components describe terminal output without printing during construction. Output actions own placement and lifetime. This is a design specification for the C# backend and its adapters, not a claim that the new API is implemented.
+Presentation Components describe terminal output. Construction captures values and composition. Output actions write to the destination and own placement and lifetime. This section documents the C# reference API. The [[docs/integration/adapters/README|language guides]] describe each adapter's entry points.
 
 ## Contents
 

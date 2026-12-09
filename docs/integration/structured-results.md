@@ -4,7 +4,7 @@ type: concept
 
 # Structured results
 
-A structured result carries an operation's values to another program. A result can contain a scalar, a sequence, a record, a tree or a named variant. [Structured result v1](../schemas/structured-result-v1.schema.json) defines the JSON envelope and the syntax for value schemas.
+Choose the R3CLI structured result format when another program needs to recover the logical types of an operation's values. A result can contain a scalar, a sequence, a record, a tree or a named variant. An application can also return native values or use its own JSON format. [Structured result v1](../schemas/structured-result-v1.schema.json) defines the JSON envelope and the syntax for value schemas.
 
 ## Responsibilities
 
@@ -29,11 +29,36 @@ For a one-shot command, the tool selects structured mode explicitly, writes one 
 
 ## C# authoring
 
-Use `StructuredResult.Capture(value)` to turn a supported CLR value, semantic value or collection into a portable value. `new StructuredResult(data, schema).ToJson()` validates and encodes the result. `StructuredResult.FromJson(json)` validates incoming data and returns the portable value and its schema. When a result uses a schema identifier, supply a local resolver to FromJson. The codec does not retrieve schemas over the network.
+Use `ResultJson.Encode(data)` when an application chooses the portable result format. Supply CLR values, supported semantic values, or nested records and sequences. R3CLI validates the values and writes the envelope, semantic type tags and binary encoding. The caller chooses where to send the resulting JSON string.
 
-`ResultSchema.Parse` reads an inline value schema. The programmatic constructors cover scalars, sequences, tuples, records, nullable values, variants and unions. A result with a schema identifier carries the resolved schema in memory when it is encoded.
+```csharp
+public static class ResultJson
+{
+    public static string Encode(
+        object? data, ResultSchema? schema = null, string? schemaId = null);
+    public static string EncodeTable(Table table, ResultSchema? schema = null);
+    public static string EncodeTree(Tree tree, ResultSchema? schema = null);
+    public static object? Decode(
+        string json, Func<string, ResultSchema?>? resolve = null);
+}
+```
 
-`StructuredResult.FromTable(table)` projects every original row, preserving unselected fields. The default `StructuredResult.FromTree(tree)` projection returns a data record and ordered children at every node. The wrapper keeps a source field named children alongside the actual child relationship. Applications can author a different portable shape when their schema defines it.
+`EncodeTable` projects all captured row values, including fields omitted from the visual columns. `EncodeTree` returns a data record and ordered children at every node. The wrapper keeps a source field named `children` alongside the actual child relationship. Use `Encode` with an application-supplied shape when needed.
+
+`Decode` validates the result and returns its application data. Records implement `IReadOnlyDictionary<string, object?>` and sequences implement `IReadOnlyList<object?>`. Semantic values retain their exact representation through the C# [[docs/integration/semantic-values|semantic types]], so a decoded size retains its meaning when re-encoded.
+
+`ResultSchema.Parse` reads an inline value schema. The programmatic constructors cover scalars, sequences, tuples, records, nullable values, variants and unions. To emit a named schema reference, supply both `schema` and `schemaId`. To decode it, supply a local resolver. Schema identifiers are resolved locally.
+
+```csharp
+var fields = new Dictionary<string, object?>
+{
+    ["name"] = "demo.jar",
+    ["size"] = new ByteSize(2048),
+    ["enabled"] = true
+};
+
+string json = ResultJson.Encode(fields);
+```
 
 ## Example
 

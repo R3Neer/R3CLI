@@ -16,7 +16,7 @@ Spectre.Console supplies technical detection. R3CLI combines that evidence with 
 
 Detect the selected output channel, not merely whether the process has some terminal. stdout and stderr can be redirected independently. Use Spectre's ANSI, colour-system, interactivity and Unicode evidence, including its environment/CI detection. These are estimates, not proof of font coverage or exclusive cursor ownership. In the reviewed Spectre 0.57.2 implementation, Unicode is inferred from encoding; ANSI and interactivity are distinct properties.
 
-The StandardChannel overload uses redirection evidence for the bound process stream. The TextWriter overload uses stable behavior even when the supplied object is Console.Out or Console.Error. The [[docs/integration/output-destinations|destination contract]] defines channel binding and the evidence required for a host-specific terminal.
+The StandardChannel overload uses redirection evidence for the bound process stream. The TextWriter overload uses stable behavior even when the supplied object is Console.Out or Console.Error. The [[docs/integration/output-destinations|destination contract]] defines channel binding, Unicode output and the evidence required for a host-specific terminal.
 
 | Preference | Policy |
 |---|---|

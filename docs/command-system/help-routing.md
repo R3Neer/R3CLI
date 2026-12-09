@@ -42,7 +42,7 @@ public Help SelectSections(params IEnumerable<string> ids);
 
 // HelpBuilder members.
 public void AddContent(string sectionId, params IEnumerable<ComponentInput> content);
-    public void AddContent(string sectionId, IEnumerable<IComponent> content);
+public void AddContent(string sectionId, IEnumerable<IComponent> content);
 public void AddSection(HelpSection section, string? after = null);
 ```
 
@@ -74,10 +74,10 @@ classDiagram
         #ConfigureHelp(HelpBuilder help)
     }
     class Help {
-        +SelectSections(string[] ids) Help
+        +SelectSections(IEnumerable~string~ ids) Help
     }
     class HelpBuilder {
-        +AddContent(string sectionId, IComponent[] content)
+        +AddContent(string sectionId, IEnumerable~IComponent~ content)
         +AddSection(HelpSection section, string? after)
     }
     class HelpSection

@@ -4,7 +4,7 @@ type: index
 
 # R3CLI Reference
 
-This is the current specification for R3CLI's C# backend and language adapters. It defines the new API; it does not claim that the released Python, Nushell or PowerShell implementation already provides it. Documentation previews illustrate the specified appearance without executing R3CLI.
+This reference describes the C# backend and language facades in this checkout. The [[docs/command-system/README|Command System]] contains the contracts for command parsing and generated help. Documentation previews illustrate component appearance independently of the runtime.
 
 ## Contents
 

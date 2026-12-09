@@ -184,7 +184,7 @@ Adapted foregrounds: `text.foreground` (#3760bf → #2e51a0), `subtext.foregroun
 1. An explicit output.theme selects its exact preset. Unknown identifiers fail; a path or URL is not a theme identifier.
 2. When theme is omitted, obtain the current default background RGB from the host or a supported terminal query, then evaluate all built-in light/dark profiles. Never infer it from the shell name or the operating-system appearance.
 3. Prioritize foreground contrast against the detected background and text contrast within LiteralBlock. Among candidates meeting the comparison target, prefer the perceptually nearest reference background; use a perceptual space such as OKLab rather than raw RGB channel distance. Deterministic ties prefer Catppuccin. Numerical tuning is an implementation detail to verify against representative backgrounds, not user-configurable weights.
-4. If background information is unavailable, or no candidate is suitable, use the terminal's default foreground/background as a neutral fallback. Do not silently assume a dark background. Preserve component structure, messages and explicit user token overrides. Without a colour preset, LiteralBlock retains padding/spacing and uses the terminal background unless explicitly overridden; its foreground follows the same neutral fallback.
+4. If background information is unavailable or no candidate is suitable, use the terminal's own ANSI palette on colour-capable output. Title is cyan, accent is blue, and success, warning and failure use green, yellow and red. Body text, subtext and the literal-block background use terminal defaults. Explicit token overrides still apply.
 5. Apply explicit [tokens] overrides after preset selection. A deliberate override is not rewritten by automatic contrast adjustment. Retain the selection for the output session.
 
 ### Background ownership
@@ -201,7 +201,7 @@ Only query through an output session/host that can coordinate terminal input and
 
 A host that already knows the effective RGB reported by its terminal can supply it with `configuration.WithTerminalBackground("#1E1E2E")` when it opens an output scope. A null value means the background is unavailable. An explicit theme and individual token overrides take precedence. The returned configuration can be used without changing the original configuration.
 
-`Output.Use` and the stdio bridge assume no exclusive access to terminal input and send no background query. Without background evidence, automatic selection uses the neutral fallback. An explicitly configured theme works independently of background detection.
+`Output.Use` and the stdio bridge assume no exclusive access to terminal input and send no background query. Without background evidence, automatic selection uses the terminal palette. An explicitly configured theme works independently of background detection.
 
 ## Validation
 

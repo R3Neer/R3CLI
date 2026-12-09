@@ -14,7 +14,9 @@ Collect related fragments and give the caller a root handle to replace or close 
 
 ```text
 View(*content)
-session.show(*content) -> ViewHandle
+View.bind(source, build) -> View
+view.handle -> ViewHandle
+session.show(*content) -> ViewHandle | TaskHandle
 handle.update(*content) -> ViewHandle
 handle.close()
 handle.remove()
@@ -22,7 +24,7 @@ handle.remove()
 
 ## Rules
 
-Strings become Text. A single iterable is accepted. A root handle belongs to its session. Close freezes it, and Remove invalidates it. A nested View is updated through replacement of its containing root.
+Strings become Text. A single iterable is accepted. A root handle belongs to its session. Close freezes it, and Remove invalidates it. Update a nested View through `view.handle` once it is mounted. A retained nested View keeps its current contents through parent replacement. `View.bind` builds a snapshot of its linked state at each assignment.
 
 ## Example
 

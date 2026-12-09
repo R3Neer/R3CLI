@@ -12,6 +12,8 @@ Define which descriptions can be shown, joined inline or used as a message body.
 
 ## API contract
 
+These extracts show the interfaces, input unions and shared members of the authoring surface.
+
 ```csharp
 public interface IComponent
 {
@@ -27,21 +29,49 @@ public interface IMessageBody : IInlineContent
 public union InlineInput(IInlineContent, string);
 public union ComponentInput(IComponent, string);
 
-// Authoring foundations; not direct user-created generic components.
-public abstract class TextBase(object? value) : IComponent
+public abstract class TextBase : IComponent
 {
+    private protected TextBase(object? value);
     public object? OriginalValue { get; }
     public Type? OriginalType { get; }
     public string Value { get; }
 }
 
-public abstract class SymbolTextBase(IMessageBody body) : IComponent, IAffixedContent
+public abstract class SymbolTextBase : IComponent
 {
+    private protected SymbolTextBase(IMessageBody body);
     public IMessageBody Body { get; }
 }
 ```
 
-Primary-constructor parameters are camelCase inputs, not automatically exposed properties. Value and Body remain explicitly declared get-only properties; the actual constructor validates before retaining them. These extracts omit the validation bodies. The foundations identify shared members; their exact protected customization spelling is not a new accepted extension API. Ordinary custom composition reuses supported components. SymbolTextBase supplies its existing indicator and body through the internal affix contract. Its derived messages remain block-only. See [[docs/presentation/architecture/measurement-and-composition|Measurement and composition]]. ToDescription provides the [[docs/presentation/component-json|component JSON description]]. Supplying a description does not register a terminal renderer.
+`TextBase` and `SymbolTextBase` provide the common public properties of their built-in families. `TextBase` retains `OriginalValue`, `OriginalType` and `Value`. `SymbolTextBase` retains `Body` and its derived messages remain block-only. Construction of these common bases and selection of their renderer kinds belong to R3CLI. See [[docs/presentation/architecture/measurement-and-composition|Measurement and composition]] for message layout.
+
+## Application components
+
+Implement `IComponent.ToDescription()` to write a reusable component in C#. Compose existing parts inside it and return the resulting `ComponentDescription`. The same object works with `Show` and visual JSON export. This extension contract uses the existing renderers. `TreeNode` and `HelpSection` also provide public specialization points for their respective domains.
+
+```csharp
+public sealed record FileCheck(string Path, bool Verified) : IComponent
+{
+    public ComponentDescription ToDescription()
+    {
+        IComponent status = Verified
+            ? new Success("Verified")
+            : new Warning("Checksum mismatch");
+
+        return new View(new Field("File", Path), status).ToDescription();
+    }
+}
+```
+
+```csharp
+using var output = Output.Use(StandardChannel.Stderr);
+new FileCheck("report.txt", true).Show();
+```
+
+A custom component returns a description of its contents. To update the custom item, use the handle from `Show` or put it inside an explicit `View` and update that view. Views used only to build a returned description contribute visual content. An independently updatable child view must be supplied as an actual `View` to the mounted composition.
+
+See [[docs/presentation/component-json|Component JSON representation]] for the description and export contracts.
 
 ## Rules
 

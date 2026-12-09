@@ -4,7 +4,7 @@ type: concept
 
 # Component JSON representation
 
-Component JSON exports a presentation description for consumers that need to inspect or render a composition. The structured result of an application operation has a separate contract and may use the same portable value model.
+Component JSON exports a visual composition for consumers that need to inspect or render it elsewhere. Application data encoded through [[docs/integration/structured-results|structured results]] has a separate contract.
 
 The [version 1 JSON Schema](../schemas/presentation-component-v1.schema.json) is the machine-readable contract for the built-in component kinds. Each reference links to its definition. Validate complete exports against the root schema. The schema checks shape, discriminators, required fields and allowed children. The component contracts also govern cross-field relationships such as completed counts not exceeding totals, matching table row widths, selected frame indices and grapheme validity.
 
@@ -13,15 +13,15 @@ The [version 1 JSON Schema](../schemas/presentation-component-v1.schema.json) is
 | Owner | Responsibility |
 |---|---|
 | Component | Projects captured presentation content and authored options into a ComponentDescription |
-| Portable value model | Represents typed values, records, sequences, variants and declared semantic values |
+| Portable value model | Represents typed values, records, sequences, variants and semantic values inside R3CLI |
 | Output | Encodes the description as a JSON document |
 | Consumer | Interprets documented component kinds and decides how to present them |
 
 ## Rules
 
-A version 1 document has an integer `version` and one root `component`. Each component object carries a stable `kind` and the fields documented on its reference page. Nested components use the same object shape without their own version. A component description keeps its kind separate from its field record in memory. Encoding puts the kind at the `kind` key of the component object. Reserve that key for the component discriminator when building its fields.
+A version 1 document has an integer `version` and one root `component`. Each component object carries a stable `kind` and the fields documented on its reference page. Nested components use the same object shape without their own version. The public C# description can be passed to R3CLI for display or JSON export. Components obtain it by composing supported built-in components.
 
-Fields embedded as record values can represent nested component objects. A field declared as a child uses the child's documented `kind` and fields. Ordinary record-valued fields retain their data meaning even if a field happens to be named `kind`. A `PortableValue.Variant` describes a choice in the data model. `ComponentDescription` identifies a presentation component. Both use the same portable field representation.
+Fields embedded as record values can represent nested component objects. A field declared as a child uses the child's documented `kind` and fields. Ordinary record-valued fields retain their data meaning even if a field happens to be named `kind`. A named variant represents a choice in the structured-result data model. A component description represents visual content.
 
 Use the documented lowercase identifiers for kinds and named options. Preserve ordered sequences and the exact names of record fields. Object member order has no meaning in the JSON document. Omit an optional field when its documented default applies. Keep explicit null distinct from an omitted field when the contract gives them different meanings. Defaults stay part of the versioned schema. Active theme colours, terminal capabilities and available dimensions are resolved at presentation time.
 
@@ -31,32 +31,9 @@ Portable integers are signed 64-bit values. Portable floats must be finite. Sequ
 
 ## API contract
 
-These are C# contract extracts. The facade extensions are declared in [[docs/presentation/output/sessions-and-handles|Sessions and handles]].
+`IComponent.ToDescription()` returns an opaque `ComponentDescription`. Applications implement it by obtaining the description of a built-in component, typically a composition such as `View` or `Section`. R3CLI owns the description's field representation and JSON encoding.
 
-```csharp
-using System.Collections.Immutable;
-
-public abstract record PortableValue
-{
-    public sealed record Null : PortableValue;
-    public sealed record Boolean(bool Value) : PortableValue;
-    public sealed record Integer(long Value) : PortableValue;
-    public sealed record Float64(double Value) : PortableValue;
-    public sealed record Text(string Value) : PortableValue;
-    public sealed record Sequence(
-        ImmutableArray<PortableValue> Items) : PortableValue;
-    public sealed record Record(
-        ImmutableDictionary<string, PortableValue> Fields) : PortableValue;
-    public sealed record Variant(string Kind, Record Fields) : PortableValue;
-    public sealed record Semantic(string Type, PortableValue Value) : PortableValue;
-}
-
-public sealed record ComponentDescription(
-    string Kind,
-    PortableValue.Record Fields);
-```
-
-`IComponent.ToDescription()` returns the structured description. `description.ToJson()` returns the versioned JSON string. `component.ToJson()` applies those two operations in order and returns the same JSON.
+`description.ToJson()` returns the versioned visual JSON string. `component.ToJson()` obtains the component description and serializes it in one call. The output extensions are declared in [[docs/presentation/output/sessions-and-handles|Sessions and handles]].
 
 ## Class diagram
 
@@ -66,18 +43,14 @@ classDiagram
         <<interface>>
         +ToDescription() ComponentDescription
     }
+    class ComponentDescription
     class Output {
         +ToJson(ComponentDescription) string
         +ToJson(IComponent) string
     }
     IComponent ..> ComponentDescription
-    ComponentDescription --> Record : fields
-    PortableValue <|-- Record
-    PortableValue <|-- Variant
-    PortableValue <|-- Semantic
-    Variant --> Record : fields
-    Semantic --> PortableValue : representation
     Output ..> ComponentDescription
+    Output ..> IComponent
 ```
 
 ## Example

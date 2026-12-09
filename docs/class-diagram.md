@@ -115,6 +115,10 @@ classDiagram
     IComponent <|.. View
     View o-- IComponent
     View --> ViewHandle
+    IPresentationHandle <|.. ViewHandle
+    IPresentationHandle <|.. TaskHandle
+    TaskHandle --> ViewHandle : task placement
+    View ..> State : Bind
     Output ..> IComponent : Show
     Output ..> OutputScope : Use
     OutputScope ..|> IDisposable
@@ -142,6 +146,7 @@ classDiagram
     IComponent <|.. StagesDisplay
     StagesDisplay o-- View : stage regions
     StagesDisplay ..> TaskDisplay : initial stages
+    StagesDisplay ..> TaskHandle : StageAt
     CliNode --> CliNode : declared Parent
     CliNode ..> Help : GetHelp
     CliNode --> CommandActivity : optional override

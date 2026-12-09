@@ -30,8 +30,7 @@ from r3_cli.presentation import ProgressDisplay, TaskProgress, Session
 
 with Session():
     handle = ProgressDisplay('Copying', TaskProgress(2, 5, 'files')).show()
-    handle.update(ProgressDisplay('Copying', TaskProgress(5, 5, 'files'), state='succeeded'))
-    handle.close()
+    handle.succeed(progress=TaskProgress(5, 5, 'files'))
 ```
 
 The replacement changes `2/5 files` at 40% to `5/5 files` at 100%.

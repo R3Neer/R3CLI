@@ -14,11 +14,12 @@ Keep the label, value and optional padding together as one display item.
 
 ```text
 Field(label, value, separator=None)
+Field.bind(label, source, separator=None)
 ```
 
 ## Rules
 
-The value becomes display text. Portable semantic values use the bridge's default presentation. An optional TabLeader controls the gap. To change a field, update its root with another snapshot.
+The value becomes display text. Portable semantic values use the bridge's default presentation. An optional TabLeader controls the gap. Use `Field.bind` to keep the value in sync with a `State`.
 
 ## Example
 

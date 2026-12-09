@@ -34,7 +34,7 @@ The complete type map is [[docs/class-diagram]]. Component contracts are under [
 
 The combined fixture uses the Catppuccin Mocha preset on its simulated reference background; theme selection does not paint the user's terminal by default. [[docs/configuration/built-in-themes|Built-in themes]] compares the light/dark profiles. The combined fixture exercises every Presentation Component, the eight tokens, shared margins, Unicode rules, tree branches, a real-data table and an editable live region. The interactive preview exposes a theme selector that updates both semantic colours and the simulated terminal background, together with animation and explicit region-update controls. Individual component previews keep a fixed preset. It is a documentation prototype, not the R3CLI backend.
 
-The `command` parameter below is an application-owned CliNode whose generated help describes `modpack project use`: usage `modpack project use <name>`, options `--no-human` and `-h, --help`, and an example `modpack project use demo`. It supplies the usage/options/examples sections selected by this fixture. The CLI parser/typed definition mechanism is not invented by this example.
+The fixture authors usage, options and examples for `modpack project use` directly. [[docs/command-system/help-routing|Help routing]] specifies how command metadata will generate those sections.
 
 The input helper Category is an example application record, not an R3CLI type. Categories are retained as original typed source values by Tree.From; the data selector declares their named structured fields.
 
@@ -45,8 +45,14 @@ The input helper Category is an example application record, not an R3CLI type. C
 [Open interactive preview](assets/previews/structure.html)
 
 ```csharp
-// API usage extract. The host supplies its application-owned command.
-static ViewHandle ShowPresentation(CliNode command, out ViewHandle metadata)
+using R3Cli;
+
+using var output = Output.Use(StandardChannel.Stderr);
+var report = ShowPresentation(out var metadata);
+UpdateMetadata(metadata);
+report.Close();
+
+static ViewHandle ShowPresentation(out ViewHandle metadata)
 {
     var categories = new Category("Packages", 12,
     [
@@ -78,6 +84,15 @@ static ViewHandle ShowPresentation(CliNode command, out ViewHandle metadata)
         new ActivityDisplay("Resolve dependencies"),
         new ActivityDisplay("Download files", state: TaskState.Pending),
         new ActivityDisplay("Validate project", state: TaskState.Pending));
+
+    var help = new Help("Choose a project.",
+        new UsageSection(new Line(new SyntaxSequence(
+            new Command("modpack project use"), new ArgumentName("name")))),
+        new OptionsSection(
+            new Line(new OptionName("no-human"), "  Return structured output."),
+            new Line(ColoredText.FromToken("-h, --help", "accent.foreground"),
+                "  Show help or selected sections.")),
+        new ExamplesSection(new Line(new Command("modpack project use demo"))));
 
     var report = Output.Show(
         new Banner("R3CLI presentation"),
@@ -121,7 +136,7 @@ static ViewHandle ShowPresentation(CliNode command, out ViewHandle metadata)
             "Optional metadata is missing.",
             details: "The project can still be inspected.",
             recovery: new Command("modpack content check")),
-        command.GetHelp().SelectSections("usage", "options", "examples"),
+        help.SelectSections("usage", "options", "examples"),
         metadataView,
         new Spinner(),
         new ProgressBar(12, 40),
@@ -131,9 +146,6 @@ static ViewHandle ShowPresentation(CliNode command, out ViewHandle metadata)
     return report;
 }
 
-// The host establishes an enclosing Output.Use(StandardChannel.Stderr) scope,
-// calls ShowPresentation(command, out var metadata), and keeps the scope
-// alive while using the returned handles.
 // The preview's update action corresponds to:
 static void UpdateMetadata(ViewHandle metadata) =>
     metadata.Update(new ProgressDisplay("Reading metadata",
@@ -146,4 +158,4 @@ The code includes ordinary messages and all five Colored subtypes. Ordinary mess
 
 Table places a default continuous Separator below the headers across the full table width, without changing structured data. Table takes columns first, requires at least one data row, centers headers and uses configured Auto cell alignment. The compact Table constructor maps header strings to positional Columns without changing Row or hiding unselected data. TabLeader targets a logical line-prefix width in terminal cells. Explicit Field leaders replace the default colon and gap; the same inline value can align a Line. The underscores/backslash pattern is literal Symbol content, not an escape language interpreted by R3CLI.
 
-Help is generated from the supplied command, not hand-constructed. Its content has no Banner. View updates replace the metadata region without producing new automatic blank lines per frame. Live indicators animate automatically unless reduced motion is requested; pause/play controls remain available. Removing the metadata View leaves unrelated indicators running. Known progress counts change through explicit updates, not elapsed time. The static capture freezes the initial state; the browser fixture can display the explicit progress replacement.
+The authored help page displays the selected Usage, Options and Examples sections without a banner. View updates replace the metadata region without producing new automatic blank lines per frame. Live indicators animate automatically unless reduced motion is requested; pause/play controls remain available. Removing the metadata View leaves unrelated indicators running. Known progress counts change through explicit updates, not elapsed time. The static capture freezes the initial state; the browser fixture can display the explicit progress replacement.

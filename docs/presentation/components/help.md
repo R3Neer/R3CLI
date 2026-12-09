@@ -4,13 +4,19 @@ type: presentation-component
 
 # Help
 
-An immutable help page built from command or diagnostic definitions. It reuses Section and the ordinary visual vocabulary; there is no Banner.
+An immutable help page composed from ordered sections. It renders authored pages and provides the presentation model for generated command help and diagnostic explanations.
 
 ## Usage
 
 ```csharp
-// projectUse is a command definition from the application.
-var page = projectUse.GetHelp();
+var page = new Help("Choose a project.",
+    new UsageSection(new Line(new SyntaxSequence(
+        new Command("modpack project use"), new ArgumentName("name")))),
+    new OptionsSection(
+        new Line(new OptionName("no-human"), "  Return structured output."),
+        new Line(ColoredText.FromToken("-h, --help", "accent.foreground"),
+            "  Show help or selected sections.")),
+    new ExamplesSection(new Line(new Command("modpack project use demo"))));
 page.SelectSections("usage", "options", "examples").Show();
 ```
 
@@ -46,10 +52,6 @@ public sealed class HelpBuilder
     public void AddSection(HelpSection section, string? after = null);
 }
 
-// Members of the command base, not constructors of Help:
-public Help GetHelp();
-protected virtual void ConfigureHelp(HelpBuilder help);
-
 // Inline syntax constructor extracts:
 public OptionName(string name);
 public ArgumentName(string name);
@@ -65,7 +67,7 @@ Language adapters are documented for [[docs/integration/adapters/python/componen
 
 ## Composition
 
-HelpSection inherits Section geometry and adds a stable Id distinct from Title. Standard classes/IDs are UsageSection/usage, SubcommandsSection/subcommands, ParametersSection/parameters, OptionsSection/options, ExamplesSection/examples, InputOutputSection/io and NotesSection/notes. CommandHelp and DiagnosticHelp are generation templates, not two incompatible renderers. Inline/component input unions normalize strings to Text at authoring boundaries; typed collection overloads accept existing component sequences. Syntax arity and validation apply after normalization. Six inline syntax pieces compose usage: OptionName, ArgumentName, SyntaxSequence, Optional, Repeated and Alternatives.
+HelpSection inherits Section geometry and adds a stable Id distinct from Title. Standard classes/IDs are UsageSection/usage, SubcommandsSection/subcommands, ParametersSection/parameters, OptionsSection/options, ExamplesSection/examples, InputOutputSection/io and NotesSection/notes. Inline/component input unions normalize strings to Text at authoring boundaries; typed collection overloads accept existing component sequences. Syntax arity and validation apply after normalization. Six inline syntax pieces compose usage: OptionName, ArgumentName, SyntaxSequence, Optional, Repeated and Alternatives.
 
 ```mermaid
 classDiagram
@@ -80,8 +82,6 @@ classDiagram
     HelpSection <|-- InputOutputSection
     HelpSection <|-- NotesSection
     HelpBuilder ..> HelpSection : customizes
-    CliNode ..> Help : GetHelp
-    CliNode ..> HelpBuilder : ConfigureHelp
     IInlineContent <|.. OptionName
     IInlineContent <|.. ArgumentName
     IInlineContent <|.. SyntaxSequence
@@ -97,7 +97,7 @@ classDiagram
 
 ## Behavior and validation
 
-A C# author can construct a Help page from explicit sections and use Configure to create a revised page through HelpBuilder. Construction, configuration and selection leave the supplied pages unchanged. Command help generation builds automatic sections, invokes ConfigureHelp, validates and freezes. GetHelp never executes the command. SelectSections with no IDs returns the full view; requested IDs preserve page order, deduplicate, omit introductory prose and reject unknown/absent sections without mutating the page. AddContent appends, can activate an omitted standard section, rejects unknown IDs and ignores empty content. AddSection inserts after an existing anchor or appends; duplicates/absent anchors fail and repeated insertions retain call order. No CustomHelpSection or automatic-content removal API.
+A C# author can construct a Help page from explicit sections and use Configure to create a revised page through HelpBuilder. Construction, configuration and selection leave the supplied pages unchanged. SelectSections with no IDs returns the full view; requested IDs preserve page order, deduplicate, omit introductory prose and reject unknown/absent sections without mutating the page. AddContent appends, can activate an omitted standard section, rejects unknown IDs and ignores empty content. AddSection inserts after an existing anchor or appends; duplicates/absent anchors fail and repeated insertions retain call order.
 
 ## Presentation
 
@@ -127,8 +127,14 @@ Shared wrapping, Unicode and control handling are defined in [[docs/presentation
 ### Preview source
 
 ```csharp
-// projectUse is a command definition from the application.
-var page = projectUse.GetHelp();
+var page = new Help("Choose a project.",
+    new UsageSection(new Line(new SyntaxSequence(
+        new Command("modpack project use"), new ArgumentName("name")))),
+    new OptionsSection(
+        new Line(new OptionName("no-human"), "  Return structured output."),
+        new Line(ColoredText.FromToken("-h, --help", "accent.foreground"),
+            "  Show help or selected sections.")),
+    new ExamplesSection(new Line(new Command("modpack project use demo"))));
 page.SelectSections("usage", "options", "examples").Show();
 ```
 
@@ -136,12 +142,14 @@ page.SelectSections("usage", "options", "examples").Show();
 
 Schema definitions for [`help`](../../schemas/presentation-component-v1.schema.json#/$defs/help), [`help-section`](../../schemas/presentation-component-v1.schema.json#/$defs/help-section), [`option-name`](../../schemas/presentation-component-v1.schema.json#/$defs/option-name), [`argument-name`](../../schemas/presentation-component-v1.schema.json#/$defs/argument-name), [`syntax-sequence`](../../schemas/presentation-component-v1.schema.json#/$defs/syntax-sequence), [`optional`](../../schemas/presentation-component-v1.schema.json#/$defs/optional), [`repeated`](../../schemas/presentation-component-v1.schema.json#/$defs/repeated), [`alternatives`](../../schemas/presentation-component-v1.schema.json#/$defs/alternatives).
 
-The `help` kind carries ordered `sections` and optional introductory `description`. Export the already generated or selected page. Each `help-section` carries its stable `id`, visible `title`, ordered `children` and optional `count`. Built-in section types use the same shape. A usage expression preserves its syntax children alongside literal Text and Command pieces. `option-name` and `argument-name` carry the normalized `name`; `optional` and `repeated` carry one `item`; `syntax-sequence` and `alternatives` carry ordered `items`.
+The `help` kind carries ordered `sections` and optional introductory `description`. Export the authored or selected page. Each `help-section` carries its stable `id`, visible `title`, ordered `children` and optional `count`. Built-in section types use the same shape. A usage expression preserves its syntax children alongside literal Text and Command pieces. `option-name` and `argument-name` carry the normalized `name`; `optional` and `repeated` carry one `item`; `syntax-sequence` and `alternatives` carry ordered `items`.
 
 ```csharp
-// projectUse declares the command path and one optional "profile" argument.
-var usage = projectUse.GetHelp().SelectSections("usage");
-string json = usage.ToJson();
+var page = new Help("Choose a project.",
+    new UsageSection(new Line(new SyntaxSequence(
+        new Command("modpack project use"),
+        new Optional(new ArgumentName("profile"))))));
+string json = page.SelectSections("usage").ToJson();
 ```
 
 ```json
@@ -213,8 +221,21 @@ string json = new Alternatives(
 
 ## Structured data
 
-Generate syntax from definitions; never parse definitions back out of styled usage. InputOutput documents stdin, stdout, stderr and exit status. DiagnosticHelp documents codes generally, separately from concrete Diagnostic instances. [[docs/command-system/help-routing|Help routing]] owns --help/-h and --explain parsing.
+Usage syntax expresses the meaning of options and arguments. InputOutput documents stdin, stdout, stderr and exit status. The presentation JSON contains sections and syntax only. Command metadata and diagnostic definitions remain with their authoring systems.
 
 ## Customization
 
-Application commands add explanatory content through ConfigureHelp. Extend HelpSection for a new reusable section kind; defaults remain generated and do not require a base call merely to retain framework content. Ordinary inherited author hooks still follow normal base-call rules. [[docs/integration/adapter-boundaries|Adapters]] provide native customization without requiring arbitrary CLR subclass generation. The preview uses application-owned projectUse metadata rather than inventing a public Help(command) constructor.
+Use `Help.Configure` to add content or sections through `HelpBuilder` while keeping the original page. Extend `HelpSection` for a reusable section type. See [[docs/integration/adapter-boundaries|Adapter boundaries]] for native customization.
+
+## Command System integration
+
+The [[docs/command-system/help-routing|Help routing]] contract defines how the Command System will build this same component. The command base will expose:
+
+```csharp
+public Help GetHelp();
+protected virtual void ConfigureHelp(HelpBuilder help);
+```
+
+`GetHelp` builds standard sections from command metadata, calls `ConfigureHelp`, validates the completed page and returns it without running the command. The hook adds explanations and examples or inserts sections through `HelpBuilder`. Generated sections remain available independently of a base call. Ordinary inherited author hooks follow normal base-call rules. Selecting sections from the completed page does not rerun customization.
+
+Command help and diagnostic explanations use different generation templates and the same `Help` component. `--help` and `-h` select sections of a command page. `--explain` selects a diagnostic code and optional sections of its explanation. An explanation describes the code independently of a concrete `Diagnostic` occurrence. See [[docs/command-system/diagnostics|Diagnostics]] for the definition and fallback rules.

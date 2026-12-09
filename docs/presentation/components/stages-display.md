@@ -14,8 +14,7 @@ var stages = new StagesDisplay("Updating project",
     new ActivityDisplay("Download files", state: TaskState.Pending),
     new ActivityDisplay("Validate project", state: TaskState.Pending));
 stages.Show();
-stages.Stages[0].Handle.Update(new ActivityDisplay(
-    "Resolve dependencies", state: TaskState.Succeeded));
+stages.StageAt(0).Succeed();
 ```
 
 Constructing the description does not print. `Show` is the explicit output boundary; see [[docs/presentation/output/README|Output]].
@@ -30,6 +29,7 @@ public sealed class StagesDisplay : IComponent
     public StagesDisplay(string title, params IEnumerable<TaskDisplay> stages);
     public string Title { get; }
     public IReadOnlyList<View> Stages { get; }
+    public TaskHandle StageAt(int index);
 }
 ```
 
@@ -37,13 +37,15 @@ Language adapters are documented for [[docs/integration/adapters/python/componen
 
 ## Composition
 
-Composes a Section and one explicit child View per supplied TaskDisplay. Stages exposes ordered Views, allowing stage handle updates after mounting. It accepts ActivityDisplay and ProgressDisplay through TaskDisplay.
+Composes a Section and one explicit child View per supplied TaskDisplay. `StageAt` returns the typed handle for an existing stage using its zero-based index. It shares the mounted identity of `Stages[index].Handle`, and its operations are available once the group is mounted. It accepts ActivityDisplay and ProgressDisplay through TaskDisplay.
 
 ```mermaid
 classDiagram
     IComponent <|.. StagesDisplay
     StagesDisplay ..> Section
     StagesDisplay o-- "0..*" View : stages
+    StagesDisplay ..> TaskHandle : StageAt
+    TaskHandle --> ViewHandle
     View --> ViewHandle
     View o-- TaskDisplay
     TaskDisplay <|-- ActivityDisplay
@@ -86,8 +88,7 @@ var stages = new StagesDisplay("Updating project",
     new ActivityDisplay("Download files", state: TaskState.Pending),
     new ActivityDisplay("Validate project", state: TaskState.Pending));
 stages.Show();
-stages.Stages[0].Handle.Update(new ActivityDisplay(
-    "Resolve dependencies", state: TaskState.Succeeded));
+stages.StageAt(0).Succeed();
 ```
 
 ## JSON representation
@@ -136,4 +137,4 @@ string json = new StagesDisplay("Updating project",
 
 ## Live behavior
 
-Show once, then update Stages[index].Handle. A parent removal invalidates child handles. Retained identical child Views preserve identity during parent updates. Close freezes presentation; operation cancellation and success are application responsibilities.
+Show once, then use `StageAt(index)` to update or complete a stage through its `TaskHandle`. Completion can include final counts. A parent removal invalidates child handles. Retained identical child Views preserve identity during parent updates. Close freezes presentation; operation cancellation and success are application responsibilities.

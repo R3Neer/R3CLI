@@ -41,6 +41,11 @@ public static class Output
         public ViewHandle Show();
     }
 
+    extension(TaskDisplay task)
+    {
+        public TaskHandle Show();
+    }
+
     extension(ViewHandle view)
     {
         public ViewHandle Update(params IEnumerable<ComponentInput> content);
@@ -50,6 +55,12 @@ public static class Output
     }
 }
 
+public interface IPresentationHandle
+{
+    void Close();
+    void Remove();
+}
+
 public sealed class OutputScope : IDisposable
 {
     internal OutputScope();
@@ -57,7 +68,7 @@ public sealed class OutputScope : IDisposable
 }
 ```
 
-View and ViewHandle members belong to [[docs/presentation/components/view|View]]. The ToJson extensions return a string without opening a scope. See [[docs/presentation/component-json|Component JSON representation]] for the export contract. TextWriter and IDisposable are .NET types. The public surface does not expose Spectre types or require an R3CLI writer interface.
+[[docs/presentation/components/view|View]] defines ViewHandle. [[docs/presentation/progress-model|Progress model]] defines TaskHandle. Both implement IPresentationHandle for callers that manage presentation lifetimes through a common type. The Show overload for a statically typed TaskDisplay returns a TaskHandle. The general component and collection overloads return a ViewHandle. The ToJson extensions return a string without opening a scope. See [[docs/presentation/component-json|Component JSON representation]] for the export contract. TextWriter and IDisposable are .NET types. The public surface does not expose Spectre types or require an R3CLI writer interface.
 
 ## Class diagram
 
@@ -67,6 +78,9 @@ classDiagram
     OutputScope ..|> IDisposable
     OutputScope --> TextWriter : borrows
     Output ..> IComponent : Show
+    IPresentationHandle <|.. ViewHandle
+    IPresentationHandle <|.. TaskHandle
+    TaskHandle --> ViewHandle : mounted view
     Output ..> ViewHandle : original session
     View o-- IComponent
     View --> ViewHandle : reserves identity
@@ -83,7 +97,7 @@ Use rejects a null writer or an undefined standard channel and establishes a ses
 
 Nested scopes restore the previous default on disposal. Context flows across await through the asynchronous execution context, rather than using a thread-local or process-global mutable default. Dispose scopes in reverse nesting order; disposing out of order is invalid. Repeated disposal of an already disposed scope is a no-op. Child work using the scope must finish before its owner disposes it; inheriting context does not extend the session lifetime.
 
-Disposing the scope stops animations, freezes the last owned representation and releases session resources. It leaves a supplied writer open and releases any internal standard-channel wrapper without closing the underlying process stream. Subsequent updates through that session's handles fail. A different active scope cannot retarget or revive an existing handle. Scope is a sealed class because lifetime and disposal have identity.
+Disposing the scope stops animations and releases session resources. If the session still owns a clipped preview, disposal attempts to replace it with its full snapshot before releasing the region. It leaves a supplied writer open and releases any internal standard-channel wrapper without closing the underlying process stream. Subsequent updates through that session's handles fail. A different active scope cannot retarget or revive an existing handle. Scope is a sealed class because lifetime and disposal have identity.
 
 ### Placement and actions
 

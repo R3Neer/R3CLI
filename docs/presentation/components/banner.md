@@ -57,7 +57,7 @@ The preview shows the semantic arrangement. Browser rendering is illustrative; i
 
 ### Layout
 
-No inner blank line between the title and rules. Request one collapsed lower gap after the bottom rule.
+Both rules extend four terminal cells beyond the widest rendered title row, capped at the available width. No inner blank line between the title and rules. Request one collapsed lower gap after the bottom rule.
 
 Shared wrapping, Unicode and control handling are defined in [[docs/presentation/text-and-layout|Text and layout]]. Automatic margins collapse by maximum; explicit [[docs/presentation/components/blank-line|BlankLine]] remains additional content.
 

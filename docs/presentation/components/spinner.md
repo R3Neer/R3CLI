@@ -4,7 +4,7 @@ type: presentation-component
 
 # Spinner
 
-An inline activity animation with a default frame sequence. Frame selection can be temporal or driven by arbitrary consumer state.
+An inline activity animation with a default frame sequence. A spinner uses a timed source or holds an explicitly selected frame.
 
 ## Usage
 
@@ -21,7 +21,6 @@ Constructing the description does not print. `Show` is the explicit output bound
 These are API extracts, not implementation bodies or a compiling source file.
 
 ```csharp
-public delegate int FrameSelector<in TState>(TState state, int frameCount);
 public abstract record FrameSource;
 public sealed record TimedFrames : FrameSource
 {
@@ -44,7 +43,7 @@ Language adapters are documented for [[docs/integration/adapters/python/componen
 
 ## Composition
 
-Spinner is inline, unlike static Activity. Symbol frames contain no colour or timing. TimedFrames is one FrameSource; SelectedFrame supplies an explicit index. FrameSelector<TState> is a pure consumer function, not a scheduler.
+Spinner is inline, unlike static Activity. Symbol frames contain no colour or timing. `TimedFrames` advances automatically. `SelectedFrame` holds the index chosen by the application.
 
 ```mermaid
 classDiagram
@@ -53,7 +52,6 @@ classDiagram
     Spinner --> FrameSource
     FrameSource <|-- TimedFrames
     FrameSource <|-- SelectedFrame
-    FrameSelector ..> SelectedFrame : chooses index
 ```
 
 ## Behavior and validation
@@ -140,7 +138,7 @@ string json = new Spinner(new SelectedFrame(0)).ToJson();
 
 ## Live behavior
 
-Construction starts no clock. While actively shown, temporal selection uses a monotonic clock. Close/Remove stop animation. Stable/no-motion output emits meaningful state rather than every frame. A consumer selector based on work count or connectivity runs where its state lives and supplies SelectedFrame. See [[docs/presentation/architecture/motion-and-refresh|Motion and refresh]] for frame selection and scheduling.
+Construction starts no clock. While actively shown, temporal selection uses a monotonic clock. Close/Remove stop animation. Stable/no-motion output emits meaningful state rather than every frame. An application can compute a frame index from its own state and give that index to `SelectedFrame`. See [[docs/presentation/architecture/motion-and-refresh|Motion and refresh]] for frame selection and scheduling.
 
 ## Customization
 

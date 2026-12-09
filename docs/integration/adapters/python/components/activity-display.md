@@ -29,8 +29,7 @@ from r3_cli.presentation import ActivityDisplay, Session
 
 with Session():
     handle = ActivityDisplay('Checking files').show()
-    handle.update(ActivityDisplay('Checking files', state='succeeded'))
-    handle.close()
+    handle.succeed()
 ```
 
 The task moves from a running indicator to a success tick.

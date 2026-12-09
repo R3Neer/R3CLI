@@ -31,34 +31,32 @@ Remove invalidates the group and its descendants. It can erase a closed group's 
 
 ### Repaint and loss of ownership
 
-Coordinate one editable region per physical terminal. Sessions sharing that terminal, including stdout and stderr when they reach the same surface, serialize their writes and repaint operations through the same coordination. Begin with a repaint of the full owned region. Capture the current dimensions, compose the ordered contents and verify that the previous representation can be located and overwritten safely and that the replacement fits. Limit cursor operations and erasure to the owned region. Preserve unrelated screen contents and scrollback.
+Coordinate one editable region per physical terminal. Sessions sharing that terminal, including stdout and stderr when they reach the same surface, serialize their writes and repaint operations through the same coordination. Prepare the ordered contents for the current width. Verify the cursor and previously written cells before replacing the owned rows. Limit cursor operations and erasure to the owned region. Preserve unrelated screen contents and scrollback.
 
-If the old region cannot be located or safely overwritten, or the new representation does not fit, relinquish the region. This includes a resize that makes previously owned rows unsafe to address. Retain the logical groups and send subsequent meaningful updates for still-active handles through stable append-only output. Suppress automatic frame writes on that path. A later Show can start a fresh editable region when ownership and dimensions permit. Earlier output stays in place. The same stable path applies when the destination never supports in-place updates.
+When an editable animation grows past the terminal height, keep its logical views and render only the first rows that fit, leaving room for the cursor. Replacements, animation and removal still update that preview in place. Once all its roots close, write the full final snapshot if the preview was clipped, then release the region. Already closed output outside the region stays in the terminal history.
+
+If the old region cannot be located or safely overwritten, relinquish the region. This includes a resize that makes previously owned rows unsafe to address. Retain the logical groups and send subsequent meaningful updates for still-active handles through stable append-only output. Suppress automatic frame writes on that path. A later Show can start a fresh editable region when ownership and dimensions permit. Earlier output stays in place. The same stable path applies when the destination never supports in-place updates.
 
 ## API contract
 
-These internal extracts add the placement members of OutputSession. See [[docs/presentation/architecture/presentation-context|Presentation context]] for the session's capability and context members.
+The session delegates placement transactions to `MountedViews`. Each mounted view keeps its current items, and its `ViewHandle` carries its lifecycle.
 
 ```csharp
 using System.Collections.Immutable;
 
-internal sealed class OutputSession
-{
-    internal IReadOnlyList<MountedView> Roots { get; }
-    internal MountedView GetMountedView(ViewHandle handle);
-}
-
 internal sealed class MountedView
 {
     internal ViewHandle Handle { get; }
-    internal ImmutableArray<ViewItem> Items { get; private set; }
-    internal bool IsClosed { get; private set; }
+    internal MountedView? Parent { get; }
+    internal ImmutableArray<ViewItem> Items { get; set; }
 }
 
 internal abstract record ViewItem
 {
-    internal sealed record Component(IComponent Value) : ViewItem;
-    internal sealed record ChildView(MountedView Value) : ViewItem;
+    internal sealed record Component(ComponentDescription Description) : ViewItem;
+    internal sealed record ChildView(MountedView View) : ViewItem;
+    internal sealed record Container(
+        ComponentDescription Shell, string ChildField, ImmutableArray<ViewItem> Items) : ViewItem;
 }
 ```
 
@@ -67,14 +65,18 @@ internal abstract record ViewItem
 ```mermaid
 classDiagram
     OutputScope --> OutputSession : owns lifetime
-    OutputSession *-- "0..*" MountedView : ordered roots
-    OutputSession ..> ViewHandle : indexes by identity
+    OutputSession --> MountedViews : placement transactions
+    MountedViews o-- "0..*" MountedView
+    MountedViews ..> ViewHandle : indexes by identity
     MountedView --> ViewHandle
     MountedView *-- "0..*" ViewItem : ordered contents
     ViewItem <|-- Component
     ViewItem <|-- ChildView
-    Component --> IComponent
+    ViewItem <|-- Container
+    Component --> ComponentDescription
     ChildView --> MountedView
+    Container --> ComponentDescription : shell
+    Container o-- ViewItem : child items
 ```
 
 ## Example

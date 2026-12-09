@@ -16,12 +16,15 @@ Capture the display string and select ordinary text, a literal colour, a named t
 Text(value)
 ColoredText(value, colour=None)
 ColoredText.from_token(value, token)
+Text.bind(source, format=None)
+ColoredText.bind(source, colour=None, format=None)
+ColoredText.bind_from_token(source, token, format=None)
 text.with_alignment(alignment)
 ```
 
 ## Rules
 
-Text and ColoredText capture str(value) at construction. None is displayed as null. Use an RGB literal such as #B75A40, a configured token, or inherited colour from the containing message. Alignment returns a copy. The initial text stays fixed until its root is updated.
+Text and ColoredText capture str(value) at construction. None is displayed as null. Use an RGB literal such as #B75A40, a configured token, or inherited colour from the containing message. Alignment returns a copy. Use `bind` with a `State` to update mounted text on assignment. Bound text fits in a `Line`, message body or table cell.
 
 ## Example
 

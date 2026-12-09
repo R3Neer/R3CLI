@@ -48,7 +48,7 @@ mixed = "left"
 
 ## Loading configuration
 
-An application chooses the path and passes the loaded preferences when opening an output scope.
+The application selects a configuration before opening output. In C#, call `OutputConfiguration.Load(path)` for a file or `OutputConfiguration.FromEnvironment()` to read `R3CLI_CONFIG`. An unset or blank variable uses defaults. A relative path resolves from the process working directory.
 
 ```csharp
 var configuration = OutputConfiguration.Load("report.toml");
@@ -56,7 +56,7 @@ using var output = Output.Use(StandardChannel.Stderr, configuration);
 new Warning("The project has local changes.").Show();
 ```
 
-The versioned bridge can receive the same explicit path as `--session --config <path>`. The protocol still uses stdout for messages and stderr for human output. With no path, it uses the built-in defaults.
+In Python, pass a path or `OutputConfiguration.from_environment()` as `Session(config=...)`. The [[docs/integration/adapters/python/session-v2|v2 session]] sends the selection in its opening request. The [[docs/integration/adapter-session|v1 bridge]] accepts `--session --config <path>`. Both use built-in defaults when no file is selected.
 
 ## Reference
 
@@ -107,7 +107,7 @@ See [[docs/presentation/text-and-layout|Text and layout]] for the component-spec
 
 An omitted command policy inherits configuration; there is no additional parent-command policy chain. See [[docs/command-system/automatic-activity|Automatic activity]].
 
-The application or adapter chooses the configuration path. R3CLI does not implicitly search globally for another application's TOML. Only the built-in theme catalog is selectable. Theme files/imports, colour expressions, palette aliases and theme inheritance are unsupported.
+All configuration entry points apply the same TOML validation. Only the built-in theme catalog is selectable. Theme files/imports, colour expressions, palette aliases and theme inheritance are unsupported.
 
 ## Validation
 
@@ -128,4 +128,4 @@ auto-activity-after-ms = false
 "project.path.foreground" = "#A7D8A0"
 ```
 
-This disables automatic command activity and defines a custom colour without registration. Omitted standard tokens inherit the resolved theme or neutral fallback. See [[docs/configuration/colour-tokens|Colour tokens]] for lookup rules.
+This disables automatic command activity and defines a custom colour without registration. Omitted standard tokens inherit the resolved theme or the terminal palette fallback. See [[docs/configuration/colour-tokens|Colour tokens]] for lookup rules.

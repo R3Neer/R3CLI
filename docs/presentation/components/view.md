@@ -32,7 +32,7 @@ public sealed class View : IComponent
     public ViewHandle Handle { get; }
 }
 
-public sealed class ViewHandle
+public sealed class ViewHandle : IPresentationHandle
 {
     internal ViewHandle();
 }
@@ -48,6 +48,7 @@ View accepts strings as Text and arbitrary ordered IComponent children, includin
 classDiagram
     IComponent <|.. View
     View o-- "0..*" IComponent : content
+    IPresentationHandle <|.. ViewHandle
     View --> ViewHandle : reserved identity
     Output ..> ViewHandle : original session
     OutputScope ..> ViewHandle : session lifetime

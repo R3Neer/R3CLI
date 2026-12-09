@@ -14,7 +14,7 @@ Construction stabilizes a presentation description without writing output. Captu
 | Component description | Captured text, children, selectors' results and declared task state |
 | Output session | Destination, effective colours, dimensions, placement and current frames |
 
-This is the accepted construction design. Contracts below are extracts without implementation bodies, not compiling sources or implemented library features. Public owners remain [[docs/presentation/composition|Composition]], [[docs/presentation/components/table|Table]], [[docs/presentation/components/tree|Tree]] and [[docs/presentation/output/README|Output]].
+The signatures below are extracts from the construction types. Public owners remain [[docs/presentation/composition|Composition]], [[docs/presentation/components/table|Table]], [[docs/presentation/components/tree|Tree]] and [[docs/presentation/output/README|Output]].
 
 ## API contract
 
@@ -37,9 +37,9 @@ internal static class ContentCapture
 }
 
 internal readonly record struct CapturedTable(
-    ImmutableArray<Column> Columns,
     ImmutableArray<Row> Rows,
-    ImmutableArray<ImmutableArray<IInlineContent>> CellPresentations);
+    ImmutableArray<Column> Columns,
+    ComponentDescription Description);
 
 internal readonly record struct CapturedTreeNode(
     ImmutableDictionary<string, object?> Data,
@@ -76,7 +76,7 @@ classDiagram
     Table *-- CapturedTable
     CapturedTable o-- Column
     CapturedTable o-- Row
-    CapturedTable ..> IInlineContent : cell presentations
+    CapturedTable --> ComponentDescription : captured table presentation
     Tree --> TreeNode : original Root
     TreeNode *-- CapturedTreeNode : own capture
     CapturedTreeNode --> ImmutableDictionary : captured fields
@@ -111,9 +111,9 @@ Line/Section/View keep their own captured collections; no CapturedLine or duplic
 
 ### Table aggregate
 
-Table keeps one CapturedTable. Its public Rows and Columns expose the aggregate's collections rather than duplicate them. CellPresentations is indexed by data-row position then displayed-column position; its outer length equals Rows.Length and every inner length equals Columns.Length. Rows remain nonempty; zero displayed columns produces empty presentation rows without dropping original data.
+Table keeps one `CapturedTable`. Its public `Rows` and `Columns` expose the captured collections. Its description contains presented cells in data-row and displayed-column order. Rows remain nonempty. Zero displayed columns produce empty presentation rows while retaining original data.
 
-Rows retain original values and optional source objects, including non-displayed data. Columns select those stored values; CellPresentations retains already normalized inline results. Do not add CapturedCell just to duplicate each selected original value. Reading a captured Row by index/field is a lookup, not another invocation of consumer code. Table.From executes source selectors at construction and stores selected values in normalized Rows while retaining each original Row.Source.
+Rows retain original values and optional source objects, including non-displayed data. Columns select the stored values and the table description retains the normalized inline snapshots. Reading a captured Row by index/field is a lookup, not another invocation of consumer code. Table.From executes source selectors at construction and stores selected values in normalized Rows while retaining each original Row.Source.
 
 Capture input collections, validate structural selections, evaluate required selectors/presentation callbacks, then retain the complete validated aggregate. Never re-run callbacks or default ToString conversion during measurement, resize, repaint or another Show of that table. Errors prevent a valid constructed result and emit nothing; side effects in consumer callbacks cannot be rolled back. Consumers should provide side-effect-free selectors/presenters.
 
@@ -127,11 +127,11 @@ Reusing a node reuses its capture across trees. Tree.Root remains the original n
 
 Tree.From creates internal nodes from an existing nested source. Its required data, children and presentation selectors receive the current source object and run during first capture, never repaint. No reflection invents fields. Direct consumer subclasses instead define those same responsibilities through properties; both paths fulfill the same TreeNode contract.
 
-### Validation and later phases
+### Validation and rendering boundaries
 
 Local constructors validate their values and component membership. Composition validates row/field selection, graph invariants and callback results. Token-name resolution against effective configuration belongs to preparation for output; scope/handle ownership belongs to placement. No terminal access is required to construct a valid description.
 
-Do not store resolved RGB, terminal width, wrapped lines, calculated Section depth, cursor positions or current temporal frames in these captures. Those belong to subsequent context, layout and session phases. ColoredText captures its content and RGB/token/inherited choice. Coloured message subtypes reuse their parent indicator token for their body. Resolution occurs per placement without mutating shared descriptions. Component state does not become a Spectre object at construction.
+Do not store resolved RGB, terminal width, wrapped lines, calculated Section depth, cursor positions or current temporal frames in these captures. The renderer and session choose those values for each placement and pass. ColoredText captures its content and RGB/token/inherited choice. Coloured message subtypes reuse their parent indicator token for their body. Resolution occurs per placement without mutating shared descriptions. Component state does not become a Spectre object at construction.
 
 ## Example
 

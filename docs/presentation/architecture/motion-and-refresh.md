@@ -25,13 +25,13 @@ Start temporal time when the placement is first shown. Keep its start timestamp 
 
 ### Scheduling
 
-Keep at most one pending automatic wake-up per editable physical region. Schedule it for the earliest upcoming frame boundary among the eligible timed animations in that region. When it runs, process all due changes in one pass. Recalculate the next deadline after an explicit update or refresh. Cancel the wake-up when there are no eligible timed animations. Eligibility requires an active mounted placement, effective `Animate` permission and safe region ownership. The same coordination applies when multiple sessions share a terminal.
+Keep at most one pending automatic wake-up per editable physical region. Schedule it for the earliest upcoming frame boundary among the eligible timed animations in that region. When it runs, process all due changes in one pass. Recalculate the next deadline after an explicit update or refresh. Cancel the wake-up when there are no eligible timed animations. Eligibility requires an active mounted placement, the effective motion policy and safe region ownership. The same coordination applies when multiple sessions share a terminal.
 
 ### Serialization and stopping
 
 A timer requests refresh. Session and terminal coordination recheck current content, lifecycle and ownership before writing. A pending refresh uses the latest committed view content when it runs. Closing a group freezes its last visible frame, including its animated descendants. Removing a group or disposing its session invalidates queued work for those placements. Refreshes can continue for other eligible groups.
 
-When safe repaint becomes unavailable, cancel the pending region wake-up and ignore any stale requests for that region. A temporal frame produces no append-only event. Subsequent meaningful consumer changes follow [[docs/presentation/output/capabilities|stable output]]. Explicit updates can still repaint when `CanUpdateInPlace` permits it with `Animate` disabled. See [[docs/presentation/architecture/mounted-views|Mounted views and safe repaint]] for the ownership boundary.
+When safe repaint becomes unavailable, cancel the pending region wake-up and ignore any stale requests for that region. A temporal frame produces no append-only event. Subsequent meaningful consumer changes follow [[docs/presentation/output/capabilities|stable output]]. Explicit updates can still repaint an owned region when timed refresh is suppressed by CI. See [[docs/presentation/architecture/mounted-views|Mounted views and safe repaint]] for the ownership boundary.
 
 ## Example
 
@@ -48,7 +48,7 @@ At 300 ms both change in the same repaint. If the region was busy and the first 
 
 ## Verification
 
-During implementation, use a controllable time provider to verify first frame, elapsed-time selection, skipped frames, retained placements, independent cadences and shared repaint. Exercise a queued refresh across Update, Close, Remove, session disposal and region loss. Check that the stable output path retains meaningful updates without emitting timed frames.
+The native bridge and Dropcheck terminal checks exercise timed refresh, owned-region replacement, cancellation and stable output. See [[docs/integration/presentation-implementation|Presentation implementation and verification]] for the commands.
 
 ## References
 

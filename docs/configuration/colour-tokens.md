@@ -32,7 +32,7 @@ Title retains its own colour role. Line, View, whitespace and Symbol itself own 
 "project.path.foreground" = "#A7D8A0"
 ```
 
-Values are `#RRGGBB`. Foreground tokens may use `"terminal-default"`; the literal-block background requires explicit RGB. Omitted standard tokens inherit the selected [[docs/configuration/built-in-themes|built-in theme]] or the neutral fallback. Theme selection is automatic when output.theme is omitted; [tokens] overrides follow selection.
+Values are `#RRGGBB`. Foreground tokens may use `"terminal-default"`; the literal-block background requires explicit RGB. Omitted standard tokens inherit the selected [[docs/configuration/built-in-themes|built-in theme]] or the terminal palette fallback. Theme selection is automatic when output.theme is omitted; [tokens] overrides follow selection.
 
 ## Resolution rules
 

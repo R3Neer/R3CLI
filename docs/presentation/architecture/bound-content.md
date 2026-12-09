@@ -19,11 +19,11 @@ State holds an application value. A binding declares how a mounted component fol
 
 Assign to State.Value to publish a change. For mutable contents, publish by assigning the updated value. Constructing a binding creates a reusable description. Mounting it starts the placement subscription.
 
-On mount, subscribe and then capture the current state. The subscription queues invalidation through the session. The session serializes that work with Update, Close, Remove and repaints. It reads the live placement again before applying an invalidation and uses one captured result for measurement and drawing. Multiple pending state changes can use the latest captured value. Close freezes the last visible representation and releases the subscription. Remove, disposal and replacement of bound content release the affected subscription. Queued work for a detached or closed placement has no effect.
+Mounting captures the current state for the initial snapshot. The session subscribes after committing the placement, then checks the captured version so an assignment during mounting still queues a refresh. The subscription queues invalidation through the session. The session serializes that work with Update, Close, Remove and repaints. It reads the live placement again before applying an invalidation and uses one captured result for measurement and drawing. Multiple pending state changes can use the latest captured value. Close freezes the last visible representation and releases the subscription. Remove, disposal and replacement of bound content release the affected subscription. Queued work for a detached or closed placement has no effect.
 
 Bindings reuse the existing presentation semantics of their snapshots. Text bindings produce an IMessageBody and keep the selected text role. A bound Field keeps its label and separator. View.Bind encloses a bound item in an ordinary View with a reserved handle. Its builder can replace a complete Table, Tree or progress display. The outer handle survives those replacements. Source values stay with the program that owns them.
 
-Component JSON exports a bound item's current presentation snapshot. Export does not subscribe or transfer state, callbacks or handles. Across processes, the adapter owns the subscription and sends a normal explicit update with the resulting description or arguments.
+Component JSON exports a bound item's current presentation snapshot. Export does not subscribe or transfer state, callbacks or handles. Python owns its state and callbacks, and sends a batch of rendered slot values through `bind-update`. A slot is scoped to its mounted view. See [[docs/integration/adapters/python/session-v2|Python session v2]].
 
 ## API contract
 
@@ -36,8 +36,9 @@ public sealed class State<T>
     public T Value { get; set; }
 }
 
-internal interface IBoundComponent
+internal interface IBoundComponent : IComponent
 {
+    long Version { get; }
     IComponent CaptureCurrent();
     IDisposable Subscribe(Action invalidate);
 }
@@ -75,4 +76,4 @@ progress.Handle.Close();
 files.Value = 30;
 ```
 
-The field ends at 30 and the closed progress view retains 25. Both originated from the same state and each placement owns its lifetime.
+Assignments queue C# refreshes. The field can reach 30, and the closed progress view keeps whichever snapshot was committed when Close ran. Close does not wait for a queued assignment to paint.

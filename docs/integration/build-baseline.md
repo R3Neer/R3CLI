@@ -16,7 +16,7 @@ Build the C# library, bridge and Nushell plugin with the pinned SDK and LangVers
 - Use params IEnumerable<T> for variadic sequences and retain the required-first-row table overload.
 - Keep validation, named arguments and identity in the public API when applying newer syntax.
 - The root `Directory.Build.props` enables nullable analysis and promotes the `nullable` warning group to errors for every C# project, including the session contract tests.
-- The core project generates its XML API documentation and treats missing XML comments on visible API as a build error (`CS1591`). Document internal interfaces that cross subsystem boundaries and explain invariants where the code relies on them.
+- The core project generates its XML API documentation and treats missing XML comments on visible API as a build error (`CS1591`). Use XML documentation for public and internal declarations. Explain implementation invariants where the code relies on them.
 - The native presentation CI job uses the pinned SDK, verifies C# formatting and runs the C#, bridge, Python, PowerShell and Nushell contract suites on Windows.
 - The framework-dependent bundle is the verified local baseline. [[docs/questions/native-aot-or-jit|Native AOT or JIT]] tracks the deployment decision.
 

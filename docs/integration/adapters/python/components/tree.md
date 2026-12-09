@@ -2,7 +2,9 @@
 type: concept
 ---
 
-# Tree in Python
+# Tree
+
+Use `encode_tree(tree)` to write the captured node data and child order as a structured result. in Python
 
 Render one rooted hierarchy. See [[docs/presentation/components/tree|Tree]] for the C# contract and versioned JSON definition.
 

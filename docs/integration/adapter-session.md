@@ -2,9 +2,9 @@
 type: concept
 ---
 
-# Adapter session protocol
+# Shell adapter session protocol v1
 
-An adapter uses one duplex connection for one C# presentation session. The [version 1 session schema](../schemas/adapter-session-v1.schema.json) defines the messages. The protocol is shared by the Python, PowerShell and Nushell facades.
+An adapter uses one duplex connection for one C# presentation session. The [version 1 session schema](../schemas/adapter-session-v1.schema.json) defines the session implemented by the checked-in PowerShell and Nushell facades. Python uses the [[docs/integration/adapters/python/session-v2|v2 session protocol]].
 
 ## Responsibilities
 
@@ -46,7 +46,7 @@ The connection can outlive an editable region. In an interactive shell the promp
 
 ### Version 1 coverage
 
-The protocol exposes the root handle returned by Show. Construction input currently specifies Warning and Table. Versioned presentation exports can be replayed through the description mode. Mapping nested views to public remote handles, additional construction shapes and in-flight cancellation are follow-on work. End-to-end verification covers the host and adapter lifetimes as well as schema validation.
+The protocol exposes the root handle returned by Show. Construction input supports Warning and Table. Versioned presentation exports can be replayed through the description mode. Mapping nested views to public remote handles, additional construction shapes and in-flight cancellation are follow-on work. End-to-end verification covers the host and adapter lifetimes as well as schema validation.
 
 ## Example
 

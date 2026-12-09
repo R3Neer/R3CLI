@@ -2,7 +2,9 @@
 type: concept
 ---
 
-# Table in Python
+# Table
+
+Pass an inline component directly as a cell to preserve its style. Automatic alignment uses the original cell type when a callback supplies its presentation or when the table is nested in another component. Use `encode_table(table)` to write data, including captured fields that are hidden from view. in Python
 
 Render rows with labelled columns. See [[docs/presentation/components/table|Table]] for the C# contract and versioned JSON definition.
 

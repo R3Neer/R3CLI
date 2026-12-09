@@ -14,12 +14,13 @@ Mark supporting words with the configured subtext role inside a line or message.
 
 ```text
 Subtext(value)
+Subtext.bind(source, format=None)
 subtext.with_alignment(alignment)
 ```
 
 ## Rules
 
-The constructor captures str(value). None becomes null. It fits in Line and can be the body of a symbol message. Alignment returns a copy.
+The constructor captures str(value). None becomes null. It fits in Line and can be the body of a symbol message. Alignment returns a copy. Use `bind` with a `State` to refresh mounted subtext on assignment.
 
 ## Example
 
