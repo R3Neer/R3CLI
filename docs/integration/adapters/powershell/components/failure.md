@@ -14,12 +14,13 @@ Pair a failed outcome with the fixed failure symbol.
 
 ```text
 New-R3CliFailure <Body>
+New-R3CliColoredFailure <Body>
 New-R3CliColoredText <Value> [-Colour <string> | -Token <string>]
 ```
 
 ## Rules
 
-A plain string uses ordinary text. For the colored variant, construct the body with New-R3CliColoredText and omit its colour choice so the body inherits the symbol's colour. The same constructor accepts an explicit RGB literal or configured token.
+A plain string uses ordinary text. `New-R3CliColoredFailure` gives a string the failure symbol's colour. Use `New-R3CliFailure` with `New-R3CliColoredText` to specify an RGB literal or configured token.
 
 ## Example
 

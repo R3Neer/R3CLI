@@ -74,7 +74,7 @@ function ConvertTo-R3CliWireJson {
 }
 
 function Invoke-R3CliOneShot {
-    param([string] $Operation, [string] $Json, [object] $Launch = $null)
+    param([string] $Operation, [string] $Json, [object] $Launch = $null, [string[]] $Arguments = @())
 
     if ($null -eq $Launch) {
         if ($script:CurrentSessionId -and $script:Sessions.ContainsKey($script:CurrentSessionId)) {
@@ -84,7 +84,7 @@ function Invoke-R3CliOneShot {
         }
     }
 
-    $process = New-R3CliProcess $Launch @($Operation)
+    $process = New-R3CliProcess $Launch (@($Operation) + @($Arguments | Where-Object { $null -ne $_ }))
     try {
         $process.StandardInput.Write($Json)
         $process.StandardInput.Close()

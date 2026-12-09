@@ -18,7 +18,7 @@ New-R3CliField <Label> [<Value>] [-Separator <TabLeader record>]
 
 ## Rules
 
-The value becomes display text. For an exact typed value, use structured result data or a semantic table cell. The optional separator comes from New-R3CliTabLeader.
+Ordinary values become display text. Semantic values from `New-R3CliSemanticValue` and supported native values such as `TimeSpan` use the shared default presentation. The optional separator comes from `New-R3CliTabLeader`.
 
 ## Example
 

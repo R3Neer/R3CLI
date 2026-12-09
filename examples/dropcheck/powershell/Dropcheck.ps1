@@ -72,7 +72,7 @@ function Write-DropcheckError {
     if ($owned) { $Session = Start-R3CliSession -BridgePath $Bridge }
     try {
         $null = Show-R3Cli -Session $Session -InputObject @(
-            (New-R3CliFailure (New-R3CliColoredText 'Dropcheck could not complete the command.'))
+            (New-R3CliColoredFailure 'Dropcheck could not complete the command.')
             (New-DropcheckDiagnostic $Code $Details)
         )
     } finally {

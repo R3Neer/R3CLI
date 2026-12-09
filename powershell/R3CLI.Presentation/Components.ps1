@@ -27,42 +27,109 @@ function ConvertTo-R3CliAuthoringItem {
     throw 'Expected an R3CLI component or a string.'
 }
 
-function Resolve-R3CliDescriptionValue {
-    param([AllowNull()][object] $Value, [object] $Launch)
+function Test-R3CliInlineItem {
+    param([AllowNull()][object] $Value)
 
-    if ($Value -is [System.Collections.IDictionary]) {
-        if ($Value['mode'] -ceq 'construct') {
-            $json = Invoke-R3CliOneShot '--normalize-component' (ConvertTo-R3CliWireJson $Value) $Launch
-            $document = [System.Text.Json.JsonDocument]::Parse($json)
-            try {
-                return (Read-R3CliJsonRecord ($document.RootElement.GetProperty('component')) $false)
-            } finally {
-                $document.Dispose()
+    $Value -is [string] -or ($Value -is [Collections.IDictionary] -and
+        $Value['kind'] -cin @('text', 'subtext', 'colored-text', 'command', 'tab-leader', 'spinner',
+            'option-name', 'argument-name', 'syntax-sequence', 'optional', 'repeated', 'alternatives'))
+}
+
+function Read-R3CliComponentSnapshot {
+    param([Collections.IDictionary] $InputValue, [object] $Launch)
+
+    $json = Invoke-R3CliOneShot '--normalize-component' (ConvertTo-R3CliWireJson $InputValue) $Launch
+    $document = [System.Text.Json.JsonDocument]::Parse($json)
+    try {
+        Read-R3CliJsonRecord ($document.RootElement.GetProperty('component')) $false
+    } finally {
+        $document.Dispose()
+    }
+}
+
+function Resolve-R3CliDescriptionValue {
+    param([AllowNull()][object] $Value, [object] $Launch,
+        [Collections.Generic.List[object]] $Hints, [Collections.Generic.List[object]] $SemanticFields, [object[]] $Path)
+
+    if ($Value -is [Collections.IDictionary]) {
+        if ($Value.PSObject.TypeNames -contains 'R3Cli.Presentation.Table') {
+            if ($null -eq $Value.R3CliSnapshot) {
+                if ($null -ne $Value.PSObject.Properties['R3CliSchemaInput']) {
+                    $null = Read-R3CliComponentSnapshot $Value.R3CliSchemaInput $Launch
+                }
+                $snapshot = Read-R3CliComponentSnapshot $Value $Launch
+                foreach ($cell in $Value.R3CliOverrides) {
+                    $snapshot['rows'][$cell.Row][$cell.Column] = $cell.Value
+                }
+                $Value.R3CliSnapshot = $snapshot
             }
+            if ($Value.R3CliCategories.Count) {
+                $Hints.Add(@{ path = $Path; columns = $Value.R3CliCategories })
+            }
+            return $Value.R3CliSnapshot
         }
-        if ($Value['mode'] -ceq 'description') { return $Value['document']['component'] }
+        if ($Value['mode'] -ceq 'construct') { return (Read-R3CliComponentSnapshot $Value $Launch) }
+        if ($Value['mode'] -ceq 'description') {
+            foreach ($hint in $Value['tableColumnCategories']) {
+                $Hints.Add(@{ path = @($Path) + @($hint.path); columns = $hint.columns })
+            }
+            return $Value['document']['component']
+        }
 
         $resolved = [Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
-        foreach ($key in $Value.Keys) { $resolved.Add($key, (Resolve-R3CliDescriptionValue $Value[$key] $Launch)) }
+        foreach ($key in $Value.Keys) {
+            $resolved.Add($key, (Resolve-R3CliDescriptionValue $Value[$key] $Launch $Hints $SemanticFields (@($Path) + @($key))))
+        }
+        if ($null -ne $Value.PSObject.Properties['R3CliSemanticValue']) {
+            if ($null -eq $Value.R3CliDisplayText) { $SemanticFields.Add(@{ Authored = $Value; Resolved = $resolved }) }
+            else { $resolved['text'] = $Value.R3CliDisplayText }
+        }
         return $resolved
     }
     if ($Value -is [Collections.IEnumerable] -and $Value -isnot [string]) {
         $resolved = [Collections.Generic.List[object]]::new()
-        foreach ($item in $Value) { $resolved.Add((Resolve-R3CliDescriptionValue $item $Launch)) }
+        $index = 0
+        foreach ($item in $Value) {
+            $resolved.Add((Resolve-R3CliDescriptionValue $item $Launch $Hints $SemanticFields (@($Path) + @($index))))
+            $index++
+        }
         return ,$resolved.ToArray()
     }
     $Value
 }
 
+function Set-R3CliSemanticFieldText {
+    param([Collections.Generic.List[object]] $Fields, [object] $Launch)
+
+    # The bridge uses the same canonical formatting for semantic values in table cells.
+    $rows = @(foreach ($field in $Fields) { ,@($field.Authored.R3CliSemanticValue) })
+    $inputValue = [ordered]@{ mode = 'construct'; component = [ordered]@{
+        kind = 'table'; columns = @(@{ header = 'Value'; index = 0 }); rows = $rows
+    } }
+    $table = Read-R3CliComponentSnapshot $inputValue $Launch
+    for ($index = 0; $index -lt $Fields.Count; $index++) {
+        $text = $table['rows'][$index][0]['text']
+        $Fields[$index].Authored.R3CliDisplayText = $text
+        $Fields[$index].Resolved['text'] = $text
+    }
+}
+
 function ConvertTo-R3CliInput {
     param([object] $Value, [object] $Launch)
     $component = ConvertTo-R3CliAuthoringItem $Value
-    if ($component['mode'] -ceq 'construct' -or $component['mode'] -ceq 'description') { return $component }
+    if ($component.PSObject.TypeNames -notcontains 'R3Cli.Presentation.Table' -and
+        $component['mode'] -cin @('construct', 'description')) { return $component }
 
-    [ordered]@{
+    $hints = [Collections.Generic.List[object]]::new()
+    $semanticFields = [Collections.Generic.List[object]]::new()
+    $description = Resolve-R3CliDescriptionValue $component $Launch $hints $semanticFields @()
+    if ($semanticFields.Count) { Set-R3CliSemanticFieldText $semanticFields $Launch }
+    $inputValue = [ordered]@{
         mode = 'description'
-        document = [ordered]@{ version = 1; component = Resolve-R3CliDescriptionValue $component $Launch }
+        document = [ordered]@{ version = 1; component = $description }
     }
+    if ($hints.Count) { $inputValue.tableColumnCategories = $hints.ToArray() }
+    $inputValue
 }
 
 function New-R3CliText {
@@ -125,6 +192,36 @@ function New-R3CliActivity {
     New-R3CliComponent activity @{ body = ConvertTo-R3CliAuthoringItem $Body }
 }
 
+function New-R3CliColoredWarning {
+    [CmdletBinding()]
+    param([Parameter(Mandatory, Position = 0)][AllowEmptyString()][string] $Body)
+    New-R3CliWarning (New-R3CliColoredText $Body)
+}
+
+function New-R3CliColoredInfo {
+    [CmdletBinding()]
+    param([Parameter(Mandatory, Position = 0)][AllowEmptyString()][string] $Body)
+    New-R3CliInfo (New-R3CliColoredText $Body)
+}
+
+function New-R3CliColoredSuccess {
+    [CmdletBinding()]
+    param([Parameter(Mandatory, Position = 0)][AllowEmptyString()][string] $Body)
+    New-R3CliSuccess (New-R3CliColoredText $Body)
+}
+
+function New-R3CliColoredFailure {
+    [CmdletBinding()]
+    param([Parameter(Mandatory, Position = 0)][AllowEmptyString()][string] $Body)
+    New-R3CliFailure (New-R3CliColoredText $Body)
+}
+
+function New-R3CliColoredActivity {
+    [CmdletBinding()]
+    param([Parameter(Mandatory, Position = 0)][AllowEmptyString()][string] $Body)
+    New-R3CliActivity (New-R3CliColoredText $Body)
+}
+
 function New-R3CliLine {
     [CmdletBinding()]
     param([Parameter(Position = 0, ValueFromRemainingArguments)][object[]] $Items = @(), [string] $Alignment)
@@ -180,9 +277,15 @@ function New-R3CliField {
         [Parameter(Position = 1)][AllowNull()][object] $Value,
         [System.Collections.IDictionary] $Separator
     )
-    $fields = @{ label = $Label; text = ConvertTo-R3CliDisplayText $Value }
+    $semantic = Get-R3CliSemanticWireValue $Value
+    $fields = @{ label = $Label; text = if ($null -eq $semantic) { ConvertTo-R3CliDisplayText $Value } else { '' } }
     if ($null -ne $Separator) { $fields.separator = $Separator }
-    New-R3CliComponent field $fields
+    $field = New-R3CliComponent field $fields
+    if ($null -ne $semantic) {
+        $field.PSObject.Properties.Add([psnoteproperty]::new('R3CliSemanticValue', $semantic))
+        $field.PSObject.Properties.Add([psnoteproperty]::new('R3CliDisplayText', $null))
+    }
+    $field
 }
 
 function New-R3CliSection {
@@ -226,20 +329,6 @@ function New-R3CliDiagnostic {
     New-R3CliComponent diagnostic $fields
 }
 
-function New-R3CliColumn {
-    [CmdletBinding(DefaultParameterSetName = 'Field')]
-    param(
-        [Parameter(Mandatory, Position = 0)][string] $Header,
-        [Parameter(Mandatory, ParameterSetName = 'Field')][string] $Field,
-        [Parameter(Mandatory, ParameterSetName = 'Index')][int] $Index,
-        [string] $Alignment
-    )
-    $column = [ordered]@{ header = $Header }
-    if ($PSCmdlet.ParameterSetName -eq 'Field') { $column.field = $Field } else { $column.index = $Index }
-    if ($Alignment) { $column.alignment = $Alignment.ToLowerInvariant() }
-    $column
-}
-
 function New-R3CliSemanticValue {
     [CmdletBinding()]
     param(
@@ -260,41 +349,9 @@ function New-R3CliSemanticValue {
             else { [string] $Value }
         }
     }
-    [ordered]@{ '$type' = $Type.ToLowerInvariant(); value = $wire }
-}
-
-function New-R3CliTable {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory, Position = 0)][AllowEmptyCollection()][object[]] $Columns,
-        [Parameter(Mandatory, Position = 1)][AllowEmptyCollection()][object[]] $Rows,
-        [System.Collections.IDictionary] $RowSchema
-    )
-    $orderedColumns = for ($index = 0; $index -lt $Columns.Count; $index++) {
-        $column = $Columns[$index]
-        if ($column -is [string]) { New-R3CliColumn $column -Index $index } else { $column }
-    }
-    $component = [ordered]@{ kind = 'table'; columns = @($orderedColumns); rows = @($Rows) }
-    if ($null -ne $RowSchema) { $component.rowSchema = $RowSchema }
-    [ordered]@{ mode = 'construct'; component = $component }
-}
-
-function New-R3CliTreeNode {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory, Position = 0)][object] $Line,
-        [Parameter(Position = 1)][object[]] $Children = @()
-    )
-    if ($Line -isnot [System.Collections.IDictionary] -or $Line['kind'] -cne 'line') {
-        $Line = New-R3CliLine $Line
-    }
-    [ordered]@{ line = $Line; children = @($Children) }
-}
-
-function New-R3CliTree {
-    [CmdletBinding()]
-    param([Parameter(Mandatory, Position = 0)][System.Collections.IDictionary] $Root)
-    New-R3CliComponent tree @{ root = $Root }
+    $semantic = [ordered]@{ '$type' = $Type.ToLowerInvariant(); value = $wire }
+    $semantic.PSObject.TypeNames.Insert(0, 'R3Cli.Presentation.SemanticValue')
+    $semantic
 }
 
 function New-R3CliSpinner {
@@ -405,14 +462,25 @@ function New-R3CliAlternatives {
     New-R3CliComponent alternatives @{ items = @($Items | ForEach-Object { ConvertTo-R3CliAuthoringItem $_ }) }
 }
 
+$script:R3CliHelpSections = [ordered]@{
+    usage = 'Usage'; subcommands = 'Subcommands'; parameters = 'Parameters'; options = 'Options'
+    examples = 'Examples'; io = 'Input/output'; notes = 'Notes'
+}
+
 function New-R3CliHelpSection {
-    [CmdletBinding()]
+    [CmdletBinding(DefaultParameterSetName = 'Custom')]
     param(
-        [Parameter(Mandatory, Position = 0)][string] $Id,
-        [Parameter(Mandatory, Position = 1)][string] $Title,
+        [Parameter(Mandatory, Position = 0, ParameterSetName = 'Custom')][string] $Id,
+        [Parameter(Mandatory, Position = 1, ParameterSetName = 'Custom')][string] $Title,
+        [Parameter(Mandatory, ParameterSetName = 'Standard')]
+        [ValidateSet('usage', 'subcommands', 'parameters', 'options', 'examples', 'io', 'notes')][string] $Standard,
         [Parameter(Position = 2, ValueFromRemainingArguments)][object[]] $Children = @(),
         [int] $Count
     )
+    if ($PSCmdlet.ParameterSetName -eq 'Standard') {
+        $Id = $Standard.ToLowerInvariant()
+        $Title = $script:R3CliHelpSections[$Id]
+    }
     $fields = @{ id = $Id; title = $Title; children = @($Children | ForEach-Object { ConvertTo-R3CliAuthoringItem $_ }) }
     if ($PSBoundParameters.ContainsKey('Count')) { $fields.count = $Count }
     New-R3CliComponent 'help-section' $fields
@@ -423,5 +491,117 @@ function New-R3CliHelp {
     param([Parameter(Position = 0, ValueFromRemainingArguments)][object[]] $Sections = @(), [string] $Description)
     $fields = @{ sections = @($Sections) }
     if ($PSBoundParameters.ContainsKey('Description')) { $fields.description = $Description }
+    $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($section in $Sections) {
+        if ($section -isnot [Collections.IDictionary] -or $section['kind'] -cne 'help-section' -or
+            -not $names.Add($section['id'])) { throw 'Expected help sections with unique identifiers.' }
+    }
     New-R3CliComponent help $fields
+}
+
+function Select-R3CliHelpSection {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, Position = 0, ValueFromPipeline)][Collections.IDictionary] $Help,
+        [Parameter(Position = 1, ValueFromRemainingArguments)][string[]] $Id = @()
+    )
+    process {
+        if ($Help['kind'] -cne 'help') { throw 'Expected an R3CLI help page.' }
+        $original = $Help.PSObject.Properties['R3CliOriginalHelp']
+        if ($null -ne $original) { $Help = $original.Value }
+        if (-not $Id.Count) { return $Help }
+        $available = @($Help['sections'] | ForEach-Object { $_['id'] })
+        foreach ($name in $Id) {
+            if ($name -cnotin $available) { throw "Unknown help section '$name'. Available: $($available -join ', ')." }
+        }
+        $page = New-R3CliHelp -Sections @($Help['sections'] | Where-Object { $_['id'] -cin $Id })
+        $page.PSObject.Properties.Add([psnoteproperty]::new('R3CliOriginalHelp', $Help))
+        $page
+    }
+}
+
+function Edit-R3CliHelp {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, Position = 0, ValueFromPipeline)][Collections.IDictionary] $Help,
+        [Parameter(Mandatory, Position = 1)][scriptblock] $Configure
+    )
+    process {
+        if ($Help['kind'] -cne 'help') { throw 'Expected an R3CLI help page.' }
+        $selection = @()
+        $original = $Help.PSObject.Properties['R3CliOriginalHelp']
+        if ($null -ne $original) {
+            $selection = @($Help['sections'] | ForEach-Object { $_['id'] })
+            $Help = $original.Value
+        }
+        $builder = [pscustomobject]@{
+            PSTypeName = 'R3Cli.Presentation.HelpBuilder'
+            Sections = [Collections.Generic.List[object]]::new()
+            Tails = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+            Frozen = $false
+        }
+        foreach ($section in $Help['sections']) { $builder.Sections.Add((Copy-R3CliFields $section)) }
+        try { $null = & $Configure $builder } finally { $builder.Frozen = $true }
+        $page = if ($Help.Contains('description')) {
+            New-R3CliHelp -Sections $builder.Sections.ToArray() -Description $Help['description']
+        } else { New-R3CliHelp -Sections $builder.Sections.ToArray() }
+        Select-R3CliHelpSection $page -Id $selection
+    }
+}
+
+function Get-R3CliHelpSectionIndex {
+    param([object] $Builder, [string] $Id)
+
+    if ($Builder.PSObject.TypeNames -notcontains 'R3Cli.Presentation.HelpBuilder' -or $Builder.Frozen) {
+        throw 'Expected an active R3CLI help builder.'
+    }
+    for ($index = 0; $index -lt $Builder.Sections.Count; $index++) {
+        if ($Builder.Sections[$index]['id'] -ceq $Id) { return $index }
+    }
+    return -1
+}
+
+function Add-R3CliHelpContent {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, Position = 0)][object] $Builder,
+        [Parameter(Mandatory, Position = 1)][string] $Id,
+        [Parameter(Position = 2, ValueFromRemainingArguments)][object[]] $Content = @()
+    )
+    $index = Get-R3CliHelpSectionIndex $Builder $Id
+    $standard = @($script:R3CliHelpSections.Keys)
+    if ($index -lt 0 -and $Id -cnotin $standard) { throw "Unknown help section '$Id'." }
+    if (-not $Content.Count) { return }
+    if ($index -ge 0) {
+        $section = $Builder.Sections[$index]
+        $section['children'] = @($section['children']) + @($Content | ForEach-Object { ConvertTo-R3CliAuthoringItem $_ })
+        return
+    }
+    $rank = [Array]::IndexOf($standard, $Id)
+    $index = 0
+    while ($index -lt $Builder.Sections.Count -and [Array]::IndexOf($standard, $Builder.Sections[$index]['id']) -le $rank) {
+        $index++
+    }
+    $Builder.Sections.Insert($index, (New-R3CliHelpSection -Standard $Id -Children $Content))
+}
+
+function Add-R3CliHelpSection {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, Position = 0)][object] $Builder,
+        [Parameter(Mandatory, Position = 1)][Collections.IDictionary] $Section,
+        [string] $After
+    )
+    if ($Section['kind'] -cne 'help-section') { throw 'Expected an R3CLI help section.' }
+    if ((Get-R3CliHelpSectionIndex $Builder $Section['id']) -ge 0) { throw "Duplicate help section '$($Section['id'])'." }
+    if (-not $After) {
+        $Builder.Sections.Add((Copy-R3CliFields $Section))
+        return
+    }
+    $anchor = $After
+    while ($Builder.Tails.ContainsKey($anchor)) { $anchor = $Builder.Tails[$anchor] }
+    $index = Get-R3CliHelpSectionIndex $Builder $anchor
+    if ($index -lt 0) { throw "Unknown help section '$After'." }
+    $Builder.Sections.Insert($index + 1, (Copy-R3CliFields $Section))
+    $Builder.Tails[$After] = $Section['id']
 }

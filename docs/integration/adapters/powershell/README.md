@@ -14,7 +14,9 @@ Provide the bridge executable or DLL through Start-R3CliSession or R3CLI_BRIDGE.
 
 Construct components with New-R3Cli commands. Show-R3Cli accepts components from the pipeline and returns a root handle. Update-R3Cli retains that handle. Close-R3Cli freezes a group, Remove-R3Cli invalidates its handle, and Stop-R3CliSession releases the session. A module removal also releases sessions.
 
-Use ConvertTo-R3CliJson for descriptions and ConvertFrom-R3CliResult for native result data. Date, duration and other semantic values use native objects when their exact value is representable. Provide SchemaResolver for a locally known result schema identifier. The connection exposes root handles. The caller can replace a composed root to change its nested content.
+Use `ConvertTo-R3CliJson` for descriptions. Use `ConvertTo-R3CliResult` to validate and write portable data from PowerShell values. `ConvertTo-R3CliTableResult` writes captured table rows and `ConvertTo-R3CliTreeResult` writes node fields and their hierarchy. Supply `-Schema` for an inline schema, or both `-Schema` and `-SchemaId` for a named schema.
+
+`ConvertFrom-R3CliResult` projects data to native values when they can represent it exactly. Use `-PreserveTypes` to retain semantic values and `-SchemaResolver` to resolve a local named schema. Supported native dates, durations and bytes can be passed directly to the result encoder. Use `New-R3CliSemanticValue` when a value needs a declared meaning such as a byte count or ratio. The connection exposes root handles; replace a composed root to change its nested content.
 
 ## Example
 

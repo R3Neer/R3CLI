@@ -1,6 +1,10 @@
 # Dropcheck in PowerShell
 
-Use PowerShell 7.5 or later and the staged R3CLI presentation bundle. The command imports that bundle's R3CLI.Presentation module. When .NET is installed outside PATH, set R3CLI_DOTNET to the executable.
+Use PowerShell 7.5 or later. From the repository root, `python -B examples/dropcheck/acceptance/run.py --language powershell --demo` builds the local bundle and runs a sample delivery.
+
+## Run with a staged bundle
+
+The command imports the bundle's R3CLI.Presentation module. Set `R3CLI_DOTNET` when .NET is installed outside PATH.
 
 ~~~powershell
 $env:R3CLI_BUNDLE = 'D:\path\to\presentation bundle'
@@ -22,6 +26,6 @@ $result = ConvertFrom-R3CliResult $json -BridgePath $bridge
 $result.files | Where-Object { $_.size -ge 2KB }
 ~~~
 
-Use `--format presentation` to export the report's authored component document. The PowerShell tree factory accepts node lines and child relationships. The structured result retains the raw file records for filtering.
+Use `--format presentation` to export the authored component document. The report uses captured table rows, tree nodes with named fields, and semantic fields for sizes and dates. Data output uses `ConvertTo-R3CliResult` to validate the manifest fields and file records before writing them.
 
 [Shared Dropcheck contract](../README.md)

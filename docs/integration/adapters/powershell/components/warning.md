@@ -14,12 +14,13 @@ Pair a recoverable issue with the fixed warning symbol.
 
 ```text
 New-R3CliWarning <Body>
+New-R3CliColoredWarning <Body>
 New-R3CliColoredText <Value> [-Colour <string> | -Token <string>]
 ```
 
 ## Rules
 
-A plain string uses ordinary text. For the colored variant, construct the body with New-R3CliColoredText and omit its colour choice so the body inherits the symbol's colour. The same constructor accepts an explicit RGB literal or configured token.
+A plain string uses ordinary text. `New-R3CliColoredWarning` gives a string the warning symbol's colour. Use `New-R3CliWarning` with `New-R3CliColoredText` to specify an RGB literal or configured token.
 
 ## Example
 
@@ -29,8 +30,7 @@ Run from the repository root with R3CLI_BRIDGE set to the bridge executable or D
 Import-Module ./powershell/R3CLI.Presentation/R3CLI.Presentation.psd1
 
 New-R3CliWarning 'Two files skipped' | Show-R3Cli | Out-Null
-New-R3CliWarning (New-R3CliColoredText 'Two files skipped') |
-    Show-R3Cli | Out-Null
+New-R3CliColoredWarning 'Two files skipped' | Show-R3Cli | Out-Null
 ```
 
 Both messages show the warning symbol and the supplied text.

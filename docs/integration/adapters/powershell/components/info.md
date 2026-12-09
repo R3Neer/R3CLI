@@ -14,12 +14,13 @@ Pair an informational message with the fixed information symbol.
 
 ```text
 New-R3CliInfo <Body>
+New-R3CliColoredInfo <Body>
 New-R3CliColoredText <Value> [-Colour <string> | -Token <string>]
 ```
 
 ## Rules
 
-A plain string uses ordinary text. For the colored variant, construct the body with New-R3CliColoredText and omit its colour choice so the body inherits the symbol's colour. The same constructor accepts an explicit RGB literal or configured token.
+A plain string uses ordinary text. `New-R3CliColoredInfo` gives a string the info symbol's colour. Use `New-R3CliInfo` with `New-R3CliColoredText` to specify an RGB literal or configured token.
 
 ## Example
 

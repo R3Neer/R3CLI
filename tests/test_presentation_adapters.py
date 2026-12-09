@@ -692,6 +692,14 @@ class PresentationAdapters(unittest.TestCase):
         self.assertNotIn("PowerShell rejected closed update", stderr)
         self.assertNotIn("2048", stderr)
 
+    def test_powershell_construction_and_result_authoring(self):
+        source = (ROOT / "tests" / "PowerShell.Presentation.Construction.ps1").read_text(encoding="utf-8")
+        output, stderr = self.run_powershell(
+            source, "-Bridge", str(self.bridge), "-DotNet", self.dotnet, "-Config", str(self.config),
+        )
+        self.assertEqual({"adapter": "powershell", "construction": "ok"}, output)
+        self.assertEqual(2, stderr.splitlines().count("     2"), stderr)
+
     def test_powershell_adapter_projects_exact_native_and_fallback_values(self):
         output, stderr = self.run_powershell(POWERSHELL_PROJECTION, "-Fixture", str(self.fixture))
         self.assertEqual({"adapter": "powershell", "projection": "exact"}, output)

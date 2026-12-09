@@ -60,10 +60,8 @@ function New-DropcheckHelp {
             New-R3CliField stderr 'Human reports, progress and diagnostics.'))
         (New-R3CliHelpSection notes Notes (New-R3CliSubtext 'Dropcheck checks declared files and leaves the delivery unchanged.'))
     )
-    if ($Selected.Count -gt 0) {
-        return New-R3CliHelp -Sections @($sections | Where-Object { $_.id -cin $Selected })
-    }
-    New-R3CliHelp -Sections $sections -Description 'Inspect and verify a local file delivery.'
+    New-R3CliHelp -Sections $sections -Description 'Inspect and verify a local file delivery.' |
+        Select-R3CliHelpSection -Id $Selected
 }
 
 function New-DropcheckExplanation {
@@ -87,11 +85,11 @@ function New-DropcheckTreeChildren {
         $segments = $file.Path.Split('/')
         $name = $segments[$Level]
         if ($Level -eq $segments.Count - 1) {
-            @{ Name = $name; File = $true }
+            @{ Name = $name; File = $file }
         } else {
             if (-not $folders.Contains($name)) {
                 $folders[$name] = [Collections.Generic.List[object]]::new()
-                @{ Name = $name; File = $false }
+                @{ Name = $name; File = $null }
             }
             $folders[$name].Add($file)
         }
@@ -99,10 +97,15 @@ function New-DropcheckTreeChildren {
 
     foreach ($item in $items) {
         if ($item.File) {
-            New-R3CliTreeNode (New-R3CliLine $item.Name)
+            New-R3CliTreeNode $item.Name -MaxChildren 0 -Data @{
+                name = $item.Name; path = $item.File.Path; size = New-R3CliSemanticValue bytesize $item.File.Size
+                status = $item.File.Kind
+            }
         } else {
             $children = @(New-DropcheckTreeChildren -Files $folders[$item.Name].ToArray() -Level ($Level + 1))
-            New-R3CliTreeNode (New-R3CliLine (New-R3CliSubtext 'Directory ') $item.Name) -Children $children
+            New-R3CliTreeNode (New-R3CliLine (New-R3CliSubtext 'Directory ') $item.Name) -Children $children -Data @{
+                name = $item.Name; kind = 'directory'
+            }
         }
     }
 }
@@ -116,7 +119,7 @@ function New-DropcheckReport {
             path = $file.Path
             size = New-R3CliSemanticValue bytesize $file.Size
             status = $labels[$file.Kind]
-            sha256 = New-R3CliSemanticValue binary $file.Checksum
+            sha256 = $file.Checksum
             code = $file.Code
         }
     }
@@ -126,29 +129,29 @@ function New-DropcheckReport {
         (New-R3CliColumn Status -Field status)
     )
     $table = New-R3CliTable -Columns $columns -Rows @($rows)
-    $tree = New-R3CliTree (New-R3CliTreeNode (New-R3CliLine $Manifest.Title) -Children @(
+    $tree = New-R3CliTree (New-R3CliTreeNode $Manifest.Title -Data @{ name = $Manifest.Title; kind = 'delivery' } -Children @(
         New-DropcheckTreeChildren -Files $Files -Level 0
     ))
-    $invariant = [Globalization.CultureInfo]::InvariantCulture
     $leader = New-R3CliTabLeader 15 '.'
     $details = New-R3CliSection Delivery -Children @(
-        (New-R3CliField Release $Manifest.Release -Separator $leader)
-        (New-R3CliField 'Declared size' ($Manifest.TotalSize.ToString($invariant) + ' B') -Separator $leader)
-        (New-R3CliField Created ($Manifest.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss zzz", $invariant)) -Separator $leader)
-        (New-R3CliField Delivery "$($Manifest.DeliveryDate.ToString("yyyy-MM-dd", $invariant)) $($Manifest.Cutoff.ToString("HH:mm:ss", $invariant))" -Separator $leader)
+        (New-R3CliField Release (New-R3CliSemanticValue semver $Manifest.Release) -Separator $leader)
+        (New-R3CliField 'Declared size' (New-R3CliSemanticValue bytesize $Manifest.TotalSize) -Separator $leader)
+        (New-R3CliField Created $Manifest.CreatedAt -Separator $leader)
+        (New-R3CliField 'Delivery date' $Manifest.DeliveryDate -Separator $leader)
+        (New-R3CliField Cutoff $Manifest.Cutoff -Separator $leader)
         (New-R3CliSection Contents -Children @($table, $tree) -Count $Files.Count)
     )
 
     $outcome = if ($Operation -ceq 'inspect') {
         New-R3CliInfo 'Manifest loaded.'
     } elseif ($Files.Code -ne $null) {
-        New-R3CliWarning (New-R3CliColoredText 'Delivery has issues.')
+        New-R3CliColoredWarning 'Delivery has issues.'
         foreach ($file in $Files) {
             if ($file.Code) { New-DropcheckDiagnostic $file.Code $file.Path }
         }
         New-DropcheckManifestExample
     } else {
-        New-R3CliSuccess (New-R3CliColoredText 'Delivery verified.')
+        New-R3CliColoredSuccess 'Delivery verified.'
     }
 
     New-R3CliView -Children @(
@@ -203,7 +206,7 @@ function New-DropcheckMetrics {
     )
     $row = @{
         ratio = New-R3CliSemanticValue percentage ([decimal] $Verified / $Total)
-        elapsed = New-R3CliSemanticValue duration ($Elapsed.Ticks * 100L)
+        elapsed = $Elapsed
         rate = New-R3CliSemanticValue 'transfer-rate' $rate
     }
     New-R3CliTable -Columns $columns -Rows @($row)
@@ -218,27 +221,21 @@ function ConvertTo-DropcheckResult {
         [ordered]@{
             path = $file.Path
             size = New-R3CliSemanticValue bytesize $file.Size
-            sha256 = New-R3CliSemanticValue binary $file.Checksum
+            sha256 = $file.Checksum
             kind = $file.Kind
             code = $file.Code
         }
     }
-    $document = [ordered]@{
-        version = 1
-        data = [ordered]@{
-            operation = $Operation
-            kind = $kind
-            title = $Manifest.Title
-            release = New-R3CliSemanticValue semver $Manifest.Release
-            createdAt = New-R3CliSemanticValue timestamp $Manifest.CreatedAt
-            deliveryDate = New-R3CliSemanticValue 'calendar-date' $Manifest.DeliveryDate
-            cutoff = New-R3CliSemanticValue 'time-of-day' $Manifest.Cutoff
-            totalSize = New-R3CliSemanticValue bytesize $Manifest.TotalSize
-            files = @($rows)
-        }
+    $data = [ordered]@{
+        operation = $Operation
+        kind = $kind
+        title = $Manifest.Title
+        release = New-R3CliSemanticValue semver $Manifest.Release
+        createdAt = $Manifest.CreatedAt
+        deliveryDate = $Manifest.DeliveryDate
+        cutoff = $Manifest.Cutoff
+        totalSize = New-R3CliSemanticValue bytesize $Manifest.TotalSize
+        files = @($rows)
     }
-    $json = ConvertTo-Json -InputObject $document -Depth 20 -Compress
-    # Validate through the adapter's public result projection, then emit the portable document.
-    $null = ConvertFrom-R3CliResult $json -BridgePath $Bridge
-    $json
+    ConvertTo-R3CliResult -InputObject $data -BridgePath $Bridge
 }

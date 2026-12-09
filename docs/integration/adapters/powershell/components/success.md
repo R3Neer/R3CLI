@@ -14,12 +14,13 @@ Pair a successful outcome with the fixed success symbol.
 
 ```text
 New-R3CliSuccess <Body>
+New-R3CliColoredSuccess <Body>
 New-R3CliColoredText <Value> [-Colour <string> | -Token <string>]
 ```
 
 ## Rules
 
-A plain string uses ordinary text. For the colored variant, construct the body with New-R3CliColoredText and omit its colour choice so the body inherits the symbol's colour. The same constructor accepts an explicit RGB literal or configured token.
+A plain string uses ordinary text. `New-R3CliColoredSuccess` gives a string the success symbol's colour. Use `New-R3CliSuccess` with `New-R3CliColoredText` to specify an RGB literal or configured token.
 
 ## Example
 
