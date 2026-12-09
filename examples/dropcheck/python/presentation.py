@@ -1,7 +1,5 @@
 """Compose Dropcheck's screens and help using public R3CLI components."""
 
-import json
-from base64 import b64encode
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -176,10 +174,6 @@ def report(manifest, operation, checks):
     )
 
 
-def _tag(kind, value):
-    return {"$type": kind, "value": value}
-
-
 def result_json(manifest: Manifest, operation, checks):
     kind = (
         "inspection"
@@ -191,98 +185,101 @@ def result_json(manifest: Manifest, operation, checks):
     files = [
         {
             "path": item.file.path,
-            "size": _tag("bytesize", item.file.size),
-            "sha256": _tag("binary", b64encode(item.file.checksum).decode("ascii")),
+            "size": ui.ByteSize(item.file.size),
+            "sha256": ui.BinaryData(item.file.checksum),
             "kind": item.kind,
             "code": item.code,
         }
         for item in checks
     ]
-    envelope = {
-        "version": 1,
-        "data": {
-            "operation": operation,
-            "kind": kind,
-            "title": manifest.title,
-            "release": _tag("semver", manifest.release),
-            "createdAt": _tag("timestamp", manifest.created_at),
-            "deliveryDate": _tag("calendar-date", manifest.delivery_date),
-            "cutoff": _tag("time-of-day", manifest.cutoff),
-            "totalSize": _tag("bytesize", manifest.total_size),
-            "files": files,
-        },
-    }
-    # The Python adapter validates and projects results. Keep the original tagged values on the wire.
-    ui.decode_result(envelope)
-    return json.dumps(
-        envelope, ensure_ascii=True, separators=(",", ":"), allow_nan=False
-    )
+    return ui.encode_result({
+        "operation": operation,
+        "kind": kind,
+        "title": manifest.title,
+        "release": ui.SemanticVersion(manifest.release),
+        "createdAt": ui.Timestamp(manifest.created_at),
+        "deliveryDate": ui.CalendarDate(manifest.delivery_date),
+        "cutoff": ui.TimeOfDay(manifest.cutoff),
+        "totalSize": ui.ByteSize(manifest.total_size),
+        "files": files,
+    })
+
+
+@dataclass(frozen=True)
+class ProgressSnapshot:
+    completed: int = 0
+    bytes_read: int = 0
+    elapsed: int = 0
 
 
 class LiveVerification:
     def __init__(self, session, compact):
         self.session = session
         self.compact = compact
+        self.progress = ui.State(ProgressSnapshot())
         session.show(
             ui.Activity("Starting verification."),
             ui.ColoredActivity("Checking the local delivery."),
         ).close()
-        self.stages = session.show(
-            self._stages(
-                ui.TaskState.RUNNING, ui.TaskState.PENDING, ui.TaskState.PENDING
-            )
-        )
-        self.current = None
-
-    @staticmethod
-    def _stages(read, check, summarize):
-        spinner = ui.Spinner(ui.TimedFrames())
-        return ui.StagesDisplay(
+        self.stages = ui.StagesDisplay(
             "Verification",
-            ui.ActivityDisplay("Read manifest", state=read, spinner=spinner),
-            ui.ActivityDisplay("Check files", state=check, spinner=spinner),
-            ui.ActivityDisplay("Summarize", state=summarize),
+            ui.ActivityDisplay("Read manifest"),
+            ui.ActivityDisplay("Check files", state=ui.TaskState.PENDING),
+            ui.ActivityDisplay("Summarize", state=ui.TaskState.PENDING),
         )
+        self.summary = session.show(self.stages)
+        self.read_manifest = self.stages.stage_at(0)
+        self.check_files = self.stages.stage_at(1)
+        self.summarize = self.stages.stage_at(2)
 
-    def start(self):
-        self.stages.update(
-            self._stages(
-                ui.TaskState.SUCCEEDED, ui.TaskState.RUNNING, ui.TaskState.PENDING
-            )
-        )
-        self.current = self.session.show(ui.View(ui.Subtext("Waiting for files.")))
+    def fail_manifest(self):
+        self.read_manifest.fail()
+        self.summary.close()
 
-    def progress(self, path, completed, total):
+    def start(self, total):
+        self.read_manifest.succeed()
+        self.check_files.update(ui.ActivityDisplay("Check files"))
+        self.current_file = ui.View("Waiting for files.")
+        metrics = ui.View.bind(self.progress, lambda frame: self._metrics(frame, total))
+        self.live = self.session.show(self.current_file, metrics)
+
+    def current(self, path):
+        self.current_file.handle.update(ui.Field("Current file", path, LEADER))
+
+    def completed(self, completed, bytes_read, elapsed):
+        self.progress.value = ProgressSnapshot(completed, bytes_read, elapsed)
+
+    def _metrics(self, frame, total):
         indicator = (
-            ui.ProgressBar(completed, total)
+            ui.ProgressBar(frame.completed, total)
             if self.compact
-            else ui.ProgressDisplay(
-                "Verify delivery", ui.TaskProgress(completed, total, "files")
-            )
+            else ui.ProgressDisplay("Verify delivery", ui.TaskProgress(frame.completed, total, "files"))
         )
-        self.current.update(ui.View(ui.Field("Current file", path, LEADER), indicator))
+        rate = (
+            ui.TransferRate(round(Decimal(frame.bytes_read) * 10**9 / frame.elapsed, 2))
+            if frame.elapsed and frame.bytes_read
+            else "Waiting for file data"
+        )
+        return ui.View(
+            indicator,
+            ui.Field("Completion", ui.Percentage(Decimal(frame.completed) / total), LEADER),
+            ui.Field("Elapsed", ui.Duration(frame.elapsed), LEADER),
+            ui.Field("Read rate", rate, LEADER),
+        )
 
-    def finish(self, checks, elapsed):
-        self.current.remove()
-        check_state = (
-            ui.TaskState.FAILED
-            if any(item.code for item in checks)
-            else ui.TaskState.SUCCEEDED
-        )
-        self.stages.update(
-            self._stages(ui.TaskState.SUCCEEDED, check_state, ui.TaskState.SUCCEEDED)
-        )
-        self.stages.close()
+    def finish(self, checks):
+        self.live.remove()
+        total = len(checks)
+        progress = ui.TaskProgress(total, total, "files")
+        if any(item.code for item in checks):
+            self.check_files.fail(progress=progress)
+        else:
+            self.check_files.succeed(progress=progress)
+        self.summarize.succeed()
+        # Also publish the grouped outcome on append-only destinations.
+        self.summary.update(self.stages)
+        self.summary.close()
 
-        fields = [
-            ui.Field("Completion", ui.Percentage(Decimal(1)), LEADER),
-            ui.Field("Elapsed", ui.Duration(elapsed), LEADER),
-        ]
-        bytes_read = sum(item.bytes_read for item in checks)
-        if elapsed and bytes_read:
-            rate = round(Decimal(bytes_read) * 10**9 / elapsed, 2)
-            fields.append(ui.Field("Read rate", ui.TransferRate(rate), LEADER))
-        self.session.show(ui.Section("Verification metrics", *fields)).close()
 
 
 def command_help(topic, sections):

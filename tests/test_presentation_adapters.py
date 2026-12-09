@@ -7,12 +7,15 @@ Optional R3CLI_PWSH or --pwsh selects the PowerShell executable.
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+
+from presentation_acceptance.protocol import _schema_validators
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -240,6 +243,286 @@ def _projection_document():
     }
 
 
+PYTHON_PARITY = r"""
+import json
+import os
+from pathlib import Path
+import sys
+import r3_cli.presentation as ui
+
+bridge, config = map(Path, sys.argv[1:])
+os.environ["R3CLI_CONFIG"] = str(config.with_name("missing settings.toml"))
+assert ui.OutputConfiguration.from_environment().path.name == "missing settings.toml"
+with ui.Session(bridge):
+    pass
+try:
+    with ui.Session(bridge, config=ui.OutputConfiguration.from_environment()):
+        raise AssertionError("Invalid configuration opened")
+except ui.AdapterError as error:
+    assert error.code == "Configuration.Invalid" and "missing settings.toml" in str(error), error
+
+os.environ["R3CLI_CONFIG"] = "  "
+assert ui.OutputConfiguration.from_environment() == ui.OutputConfiguration()
+sink = config.with_name("capture with spaces.txt")
+columns = ["Number"]
+rows = [(2,), (100,)]
+table = ui.Table(columns, rows)
+formatted = ui.Table([ui.Column("Number", index=0, presentation=str)], rows)
+cell = ui.Table(["Notes"], [(ui.Subtext("quiet"),)])
+assert json.loads(cell.to_json(bridge=bridge))["component"]["rows"] == [[{
+    "kind": "subtext", "text": "quiet"
+}]]
+assert "tableColumnCategories" not in ui.View(table).to_json(bridge=bridge)
+
+with ui.Session(bridge, output_file=sink) as session:
+    session.show(table)
+    session.show(ui.View(table))
+    session.show(formatted)
+    session.show(ui.View("first line", "second line"))
+capture = sink.read_text(encoding="utf-8")
+assert capture.splitlines().count("     2") == 3, capture
+assert "\n\nfirst line\nsecond line\n\n" in capture, capture
+try:
+    with ui.Session(bridge, output_file=sink):
+        raise AssertionError("The bridge overwrote an existing capture")
+except ui.AdapterError as error:
+    assert error.code == "Output.Invalid", error
+assert sink.read_text(encoding="utf-8") == capture
+
+for render in (
+    lambda: ui.Diagnostic("error", "File Bad", "invalid"),
+    lambda: ui.Title("invalid\nheading"),
+    lambda: ui.Table([ui.Column("Test", index=0, presentation=lambda _: 1 / 0)], [(1,)]),
+):
+    try:
+        render()
+        raise AssertionError("Invalid component accepted")
+    except ValueError:
+        pass
+
+bytesize = ui.ByteSize(2048)
+assert bytesize.presentation(bridge=bridge).value == "2 KiB"
+result = ui.encode_result({"size": bytesize, "payload": b"file"}, bridge=bridge)
+assert ui.decode_result(result, bridge=bridge) == {"size": 2048, "payload": b"file"}
+typed = ui.decode_result(result, bridge=bridge, preserve_types=True)
+assert typed == {"size": bytesize, "payload": ui.BinaryData(b"file")}
+schema = {"type": "bytesize"}
+named = ui.encode_result(bytesize, schema=schema, schema_id="urn:test:size", bridge=bridge)
+assert json.loads(named) == {"version": 1, "schema": "urn:test:size", "data": 2048}
+assert ui.decode_result(named, bridge=bridge, schemas={"urn:test:size": schema}, preserve_types=True) == bytesize
+
+table = ui.Table([ui.Column("Visible", field="name")], [{"name": "sample", "hidden": bytesize}])
+assert ui.decode_result(ui.encode_table(table, bridge=bridge), bridge=bridge, preserve_types=True) == [
+    {"name": "sample", "hidden": bytesize}
+]
+tree = ui.Tree(ui.TreeNode({"name": "root"}, [
+    ui.TreeNode({"size": bytesize}, [], "leaf"),
+], "root"))
+assert ui.decode_result(ui.encode_tree(tree, bridge=bridge), bridge=bridge) == {
+    "data": {"name": "root"}, "children": [{"data": {"size": 2048}, "children": []}]
+}
+cycle = []
+cycle.append(cycle)
+try:
+    ui.encode_result(cycle, bridge=bridge)
+    raise AssertionError("Portable cycle accepted")
+except ValueError as error:
+    assert "cycle" in str(error)
+
+print(json.dumps({"adapter": "python", "parity": "ok"}))
+"""
+
+
+PYTHON_MOUNTS = r"""
+import json
+from pathlib import Path
+import sys
+import r3_cli.presentation as ui
+
+bridge, config = map(Path, sys.argv[1:])
+
+def reject(code, operation):
+    try:
+        operation()
+    except ui.AdapterError as error:
+        assert error.code == code, error
+    else:
+        raise AssertionError(f"Expected {code}")
+
+child = ui.View("initial child")
+reserved = child.handle
+reject("View.Unknown", lambda: reserved.update("too early"))
+stages = ui.StagesDisplay("Stages", ui.ActivityDisplay("Read"))
+stage = stages.stage_at(0)
+with ui.Session(bridge, config=config) as session:
+    root = session.show(ui.Section("First parent", child), stages)
+    assert child.handle is reserved and stages.stage_at(0) is stage
+    reserved.update("retained child")
+    stage.update(ui.ProgressDisplay("Read", ui.TaskProgress(2, 3, "files")))
+    root.update(stages, ui.Section("Reordered parent", child))
+    reject("Mount.Invalid", lambda: root.update(ui.View(child)))
+    reject("Mount.Invalid", lambda: root.update(child, child))
+    reject("Task.Expected", lambda: stage.update(ui.Text("not a task")))
+    root.update(ui.Section("Without child"), stages)
+    reject("View.Removed", lambda: reserved.update("removed content"))
+    reject("Mount.Invalid", lambda: root.update(child))
+    root.close()
+    reject("View.Closed", lambda: stage.update(ui.ActivityDisplay("closed stage")))
+    reject("View.Closed", stage.remove)
+    root.remove()
+    stage.remove()
+    reject("View.Removed", lambda: stage.update(ui.ActivityDisplay("removed stage")))
+
+print(json.dumps({"adapter": "python", "mounts": "ok"}))
+"""
+
+
+PYTHON_LIVE = r"""
+import json
+from pathlib import Path
+import sys
+import r3_cli.presentation as ui
+
+bridge, config = map(Path, sys.argv[1:])
+sink = config.with_name("binding capture.txt")
+state = ui.State(1)
+
+def text(value):
+    if value == 2:
+        raise ValueError("unrenderable")
+    return f"remaining {value}"
+
+first = ui.View(ui.Field.bind("Value", state))
+bound = ui.Text.bind(state, text)
+table = ui.Table(["Column"], [(bound,)])
+second = ui.View(ui.Warning(ui.ColoredText.bind(state, format=lambda n: f"warning {n}")), table)
+third = ui.View.bind(state, lambda n: ui.Subtext(f"snapshot {n}"))
+assert json.loads(bound.to_json())["component"]["text"] == "remaining 1"
+with ui.Session(bridge, config=config, output_file=sink) as session:
+    root = session.show(first, second, third)
+    try:
+        state.value = 2
+    except ValueError as error:
+        assert str(error) == "unrenderable"
+    else:
+        raise AssertionError("A throwing callback was ignored")
+    assert state.value == 2
+    state.value = 3
+    root.update(third, first, second)
+    first.handle.update("Replaced field")
+    second.handle.close()
+    state.value = 4
+    third.handle.remove()
+    state.value = 5
+
+    stages = ui.StagesDisplay("Stages", ui.ActivityDisplay("Read"), ui.ActivityDisplay("Stop"))
+    group = session.show(stages)
+    check = session.show(ui.ActivityDisplay("Check"))
+    assert isinstance(check, ui.TaskHandle) and isinstance(group, ui.PresentationHandle)
+    check.fail(ui.Diagnostic("error", "File.Missing", "Missing sample"), progress=ui.TaskProgress(2, 3, "files"))
+    try:
+        check.update(ui.ActivityDisplay("Cannot restart"))
+    except ui.AdapterError as error:
+        assert error.code == "View.Closed", error
+    else:
+        raise AssertionError("An already finished task accepted an update")
+    stages.stage_at(0).succeed()
+    stages.stage_at(1).cancel()
+    group.update(stages)
+    group.close()
+state.value = 6
+
+capture = sink.read_text(encoding="utf-8")
+for line in ("remaining 3", "warning 3", "snapshot 3", "snapshot 4", "2/3 files", "Missing sample"):
+    assert line in capture, capture
+for line in ("remaining 2", "warning 2", "snapshot 2", "remaining 4", "warning 4", "snapshot 5", "snapshot 6"):
+    assert line not in capture, capture
+
+with ui.Session(bridge, config=config, output="stdout") as session:
+    session.show("Only stdout").close()
+with ui.Session(bridge, config=config) as session:
+    session.show("Only stderr").close()
+"""
+
+
+PYTHON_STDOUT_TERMINAL = r"""
+from pathlib import Path
+import sys
+from time import sleep
+import r3_cli.presentation as ui
+
+with ui.Session(Path(sys.argv[1]), output="stdout") as session:
+    task = session.show(ui.ActivityDisplay("Stdout task"))
+    sleep(0.55)
+    task.succeed()
+"""
+
+
+PYTHON_V2_WIRE = r"""
+import json
+from pathlib import Path
+import sys
+from r3_cli.presentation._connection import LocalConnection
+from r3_cli.presentation._transport import Bridge
+
+bridge, config = map(Path, sys.argv[1:])
+messages = []
+connection = LocalConnection.open(Bridge(bridge))
+
+
+def exchange(id, op, **fields):
+    request = {"version": 2, "id": id, "op": op, **fields}
+    reply = json.loads(connection.exchange(json.dumps(request).encode()))
+    messages.extend((request, reply))
+    return reply
+
+
+try:
+    assert exchange(1, "open", output={"kind": "stderr"}, config={"path": str(config)})["ok"]
+    description = {"mode": "description", "document": {"version": 1, "component":
+                   {"kind": "view", "children": [{"kind": "text", "text": "wire child"}]}}}
+    response = exchange(2, "show", rootKind="view", inputs=[description, description],
+                        mounts=[{"key": "wire", "path": [0]}, {"key": "other", "path": [1]}],
+                        bindings=[{"key": "text-a", "kind": "text", "path": [0, "children", 0]},
+                                  {"key": "text-b", "kind": "text", "path": [1, "children", 0]}])
+    assert response["ok"], response
+    root = response["handle"]
+    child, other = (entry["handle"] for entry in response["changes"]["mounted"])
+    first, second = (entry["binding"] for entry in response["changes"]["attached"])
+
+    def update(binding, kind, value):
+        return {"binding": binding, "input": {"mode": "description", "document": {
+            "version": 1, "component": {"kind": kind, "text": value}
+        }}}
+
+    rejected = exchange(3, "bind-update", updates=[
+        update(first, "text", "must not appear"), update(second, "subtext", "wrong kind")
+    ])
+    assert rejected["error"]["code"] == "Binding.Invalid", rejected
+    accepted = exchange(4, "bind-update", updates=[
+        update(first, "text", "wire accepted a"), update(second, "text", "wire accepted b")
+    ])
+    assert accepted["ok"], accepted
+    assert exchange(5, "close", handle=root)["changes"]["closed"] == [root, child, other]
+    inactive = exchange(6, "bind-update", updates=[update(first, "text", "inactive")])
+    assert inactive["error"]["code"] == "Binding.Inactive", inactive
+    assert exchange(7, "remove", handle=root)["changes"]["removed"] == [root, child, other]
+    assert exchange(8, "update", handle=child, inputs=[])["error"]["code"] == "View.Removed"
+    replay = exchange(8, "close-session")
+    assert replay["error"]["fatal"] and replay["error"]["code"] == "Protocol.InvalidId"
+    try:
+        connection.exchange(b'{"version":2,"id":9,"op":"close-session"}')
+    except OSError:
+        pass
+    else:
+        raise AssertionError("A fatal protocol error must close the connection.")
+finally:
+    connection.close()
+
+print(json.dumps(messages))
+"""
+
+
 class PresentationAdapters(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -300,6 +583,83 @@ class PresentationAdapters(unittest.TestCase):
         self.assertNotIn("Python foreign update", stderr)
         self.assertNotIn("Python rejected closed update", stderr)
         self.assertNotIn("2048", stderr)
+
+    def test_python_adapter_preserves_composition_and_writes_validated_results(self):
+        output, stderr = self.run_python(PYTHON_PARITY, self.config)
+        self.assertEqual({"adapter": "python", "parity": "ok"}, output)
+        self.assertEqual("", stderr)
+
+    def test_python_adapter_updates_and_retains_nested_views(self):
+        output, stderr = self.run_python(PYTHON_MOUNTS, self.config)
+        self.assertEqual({"adapter": "python", "mounts": "ok"}, output)
+        self.assertIn("retained child", stderr.partition("Reordered parent")[2])
+        self.assertIn("2/3 files", stderr.partition("Reordered parent")[0])
+        for rejected in ("removed content", "not a task", "closed stage", "removed stage"):
+            self.assertNotIn(rejected, stderr)
+
+    def test_python_binds_components_and_completes_tasks_with_independent_channels(self):
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", PYTHON_LIVE, str(self.bridge), str(self.config)],
+            cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8",
+            env=self.environment, timeout=TIMEOUT, check=False,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("Only stdout", result.stdout.strip())
+        self.assertEqual("Only stderr", result.stderr.strip())
+
+    def test_python_interactive_stdout_repaints_after_redirecting_stderr(self):
+        if os.name != "nt":
+            self.skipTest("Requires Windows ConPTY")
+        try:
+            from winpty import Backend, PtyProcess
+        except ImportError:
+            self.skipTest("Install pywinpty to test the interactive stdout channel")
+
+        stderr = self.folder / "redirected stderr.txt"
+        environment = dict(self.environment, TERM="xterm-256color", TERM_PROGRAM="vscode", COLORTERM="truecolor")
+        environment.pop("NO_COLOR", None)
+        environment.pop("CI", None)
+        driver = (
+            "from pathlib import Path; import subprocess, sys; "
+            "sink = Path(sys.argv[1]).open('wb'); "
+            "raise SystemExit(subprocess.run(sys.argv[2:], stderr=sink).returncode)"
+        )
+        terminal = PtyProcess.spawn(
+            [sys.executable, "-B", "-c", driver, str(stderr), sys.executable, "-B", "-c",
+             PYTHON_STDOUT_TERMINAL, str(self.bridge)],
+            cwd=str(ROOT), env=environment, dimensions=(18, 60), backend=Backend.ConPTY,
+        )
+        chunks = []
+        try:
+            terminal.fileobj.settimeout(TIMEOUT)
+            while True:
+                try:
+                    chunks.append(terminal.read(8192))
+                except EOFError:
+                    break
+            self.assertEqual(0, terminal.exitstatus, "".join(chunks))
+        finally:
+            terminal.close(force=True)
+
+        output = "".join(chunks)
+        frames = {character for character in output if "\u2801" <= character <= "\u28ff"}
+        self.assertGreaterEqual(len(frames), 2, output)
+        visible = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output)
+        self.assertIn("\u2713 Stdout task", visible)
+        self.assertRegex(output, r"\x1b\[[0-9;]*[AH]")
+        self.assertEqual(b"", stderr.read_bytes())
+
+    def test_python_v2_wire_matches_the_schema_and_reports_lifetime_changes(self):
+        validator = _schema_validators().get("urn:r3cli:adapter-session:v2")
+        if validator is None:
+            self.skipTest("jsonschema is required for the v2 wire contract")
+        messages, stderr = self.run_python(PYTHON_V2_WIRE, self.config)
+        for message in messages:
+            validator.validate(message)
+        for text in ("wire child", "wire accepted a", "wire accepted b"):
+            self.assertIn(text, stderr)
+        self.assertNotIn("must not appear", stderr)
+        self.assertNotIn("inactive", stderr)
 
     def test_python_adapter_projects_exact_native_and_fallback_values(self):
         output, stderr = self.run_python(PYTHON_PROJECTION, self.fixture)

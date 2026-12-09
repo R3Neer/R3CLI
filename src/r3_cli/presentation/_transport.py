@@ -32,8 +32,8 @@ class Bridge:
             command.insert(0, os.environ.get("R3CLI_DOTNET") or "dotnet")
         return [*command, *arguments]
 
-    def normalize(self, operation: str, data: object) -> dict[str, Any]:
-        command = self.command(operation)
+    def normalize(self, operation: str, data: object, *arguments: str) -> dict[str, Any]:
+        command = self.command(operation, *arguments)
         try:
             process = subprocess.run(
                 command,

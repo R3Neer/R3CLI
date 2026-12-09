@@ -1,7 +1,6 @@
 """Dropcheck command line for the packaged Python R3CLI adapter."""
 
 import argparse
-import os
 import sys
 from pathlib import Path
 from time import perf_counter_ns, sleep
@@ -17,7 +16,7 @@ from presentation import (
     result_json,
 )
 
-from r3_cli.presentation import AdapterError, ColoredFailure, Session
+from r3_cli.presentation import AdapterError, ColoredFailure, OutputConfiguration, Session
 
 
 class ArgumentsError(ValueError):
@@ -71,23 +70,31 @@ def parse(arguments):
 
 
 def run_operation(options, live=None):
-    manifest = read_manifest(options.manifest)
+    try:
+        manifest = read_manifest(options.manifest)
+    except ManifestError:
+        if live is not None:
+            live.fail_manifest()
+        raise
     if options.command == "inspect":
         checks = [Check(file) for file in manifest.files]
     elif live is None:
         checks = [verify_file(manifest.directory, file) for file in manifest.files]
     else:
         started = perf_counter_ns()
-        live.start()
-        checks = []
         total = len(manifest.files)
+        live.start(total)
+        checks = []
+        bytes_read = 0
         for file in manifest.files:
-            live.progress(file.path, len(checks), total)
-            checks.append(verify_file(manifest.directory, file))
+            live.current(file.path)
+            result = verify_file(manifest.directory, file)
+            checks.append(result)
+            bytes_read += result.bytes_read
+            live.completed(len(checks), bytes_read, perf_counter_ns() - started)
             if options.pace_ms:
                 sleep(options.pace_ms / 1000)
-        live.progress(manifest.files[-1].path, total, total)
-        live.finish(checks, perf_counter_ns() - started)
+        live.finish(checks)
     return manifest, checks
 
 
@@ -108,11 +115,11 @@ def help_page(options):
 def run(options):
     if options.command in {"help", "explain"}:
         page = help_page(options)
-        with Session(config=os.environ.get("R3CLI_CONFIG")) as session:
+        with Session(config=OutputConfiguration.from_environment()) as session:
             session.show(page).close()
         return 0
     if options.format == "human":
-        with Session(config=os.environ.get("R3CLI_CONFIG")) as session:
+        with Session(config=OutputConfiguration.from_environment()) as session:
             live = (
                 LiveVerification(session, options.compact)
                 if options.command == "verify"
@@ -131,6 +138,17 @@ def run(options):
     return int(any(check.code for check in checks))
 
 
+def show_failure(code, message, config=None):
+    try:
+        with Session(config=config) as session:
+            session.show(
+                ColoredFailure("Dropcheck could not complete the command."),
+                diagnostic(code, message),
+            ).close()
+    except AdapterError as adapter:
+        print(f"{code}: {message}\nR3CLI: {adapter}", file=sys.stderr)
+
+
 def main(arguments):
     try:
         return run(parse(arguments))
@@ -142,17 +160,13 @@ def main(arguments):
         }
         code = codes[type(error)]
         message = " ".join(str(error).splitlines())
-        try:
-            with Session(config=os.environ.get("R3CLI_CONFIG")) as session:
-                session.show(
-                    ColoredFailure("Dropcheck could not complete the command."),
-                    diagnostic(code, message),
-                ).close()
-        except AdapterError as adapter:
-            print(f"{code}: {message}\nR3CLI: {adapter}", file=sys.stderr)
+        show_failure(code, message, OutputConfiguration.from_environment())
         return 2
     except AdapterError as error:
-        print(f"R3CLI: {error}", file=sys.stderr)
+        if error.code == "Configuration.Invalid":
+            show_failure("Dropcheck.InvalidArguments", " ".join(str(error).splitlines()))
+        else:
+            print(f"R3CLI: {error}", file=sys.stderr)
         return 2
 
 

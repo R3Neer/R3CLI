@@ -9,11 +9,19 @@ import os
 import re
 from typing import Any
 
-from ._transport import AdapterError, Bridge, loads
+from ._transport import AdapterError, Bridge, dumps, loads
+
+
+class _SemanticValue:
+    def presentation(self, *, bridge: str | os.PathLike[str] | None = None):
+        """Return the canonical inline presentation of this semantic value."""
+        from ._components import Text
+
+        return Text(_semantic_text(self, Bridge(bridge)))
 
 
 @dataclass(frozen=True)
-class ByteSize:
+class ByteSize(_SemanticValue):
     bytes: int
 
     def __post_init__(self) -> None:
@@ -21,7 +29,7 @@ class ByteSize:
 
 
 @dataclass(frozen=True)
-class Duration:
+class Duration(_SemanticValue):
     nanoseconds: int
 
     def __post_init__(self) -> None:
@@ -29,37 +37,37 @@ class Duration:
 
 
 @dataclass(frozen=True)
-class Timestamp:
+class Timestamp(_SemanticValue):
     value: datetime | str
 
 
 @dataclass(frozen=True)
-class CalendarDate:
+class CalendarDate(_SemanticValue):
     value: date | str
 
 
 @dataclass(frozen=True)
-class TimeOfDay:
+class TimeOfDay(_SemanticValue):
     value: time | str
 
 
 @dataclass(frozen=True)
-class SemanticVersion:
+class SemanticVersion(_SemanticValue):
     value: str
 
 
 @dataclass(frozen=True)
-class Percentage:
+class Percentage(_SemanticValue):
     ratio: Decimal | str | int
 
 
 @dataclass(frozen=True)
-class TransferRate:
+class TransferRate(_SemanticValue):
     bytes_per_second: Decimal | str | int
 
 
 @dataclass(frozen=True, init=False)
-class BinaryData:
+class BinaryData(_SemanticValue):
     bytes: bytes
 
     def __init__(self, bytes: Iterable[int]) -> None:
@@ -135,6 +143,10 @@ def _time(value: time) -> str:
 
 
 def portable(value: Any) -> Any:
+    return _portable(value, set())
+
+
+def _portable(value: Any, ancestors: set[int]) -> Any:
     typed = semantic(value)
     if typed is not None:
         kind, exact = typed
@@ -143,14 +155,53 @@ def portable(value: Any) -> Any:
         return value
     if isinstance(value, int):
         return _integer(value)
-    if isinstance(value, Mapping):
-        if not all(isinstance(key, str) for key in value):
-            raise TypeError("Portable records require string keys.")
-        fields = {key: portable(item) for key, item in value.items()}
-        return {"$type": "record", "value": fields} if fields.keys() == {"$type", "value"} else fields
-    if isinstance(value, (list, tuple)):
-        return [portable(item) for item in value]
-    raise TypeError(f"{type(value).__name__} has no portable representation.")
+    if not isinstance(value, (Mapping, list, tuple)):
+        raise TypeError(f"{type(value).__name__} has no portable representation.")
+    identity = id(value)
+    if identity in ancestors:
+        raise ValueError("Portable results cannot contain cycles.")
+    ancestors.add(identity)
+    try:
+        if isinstance(value, Mapping):
+            if not all(isinstance(key, str) for key in value):
+                raise TypeError("Portable records require string keys.")
+            fields = {key: _portable(item, ancestors) for key, item in value.items()}
+            return {"$type": "record", "value": fields} if fields.keys() == {"$type", "value"} else fields
+        return [_portable(item, ancestors) for item in value]
+    finally:
+        ancestors.remove(identity)
+
+
+def _semantic_text(value: object, bridge: Bridge) -> str:
+    document = bridge.normalize("--normalize-component", {
+        "mode": "construct",
+        "component": {"kind": "table", "columns": [{"header": "Value", "index": 0}],
+                      "rows": [[portable(value)]]},
+    })
+    try:
+        text = document["component"]["rows"][0][0]["text"]
+        if not isinstance(text, str):
+            raise TypeError("Expected text in the normalized semantic cell.")
+    except (KeyError, TypeError, IndexError) as error:
+        raise AdapterError("Bridge.Protocol", "Expected a normalized semantic cell.") from error
+    return text
+
+
+def encode_result(
+    data: Any,
+    *,
+    schema: Mapping[str, Any] | None = None,
+    schema_id: str | None = None,
+    bridge: str | os.PathLike[str] | None = None,
+) -> str:
+    """Encode and validate native Python values with the portable result contract."""
+    if schema_id is not None and (schema is None or not isinstance(schema_id, str)):
+        raise ValueError("A named result needs a schema ID and its resolved schema.")
+    envelope = {"version": 1, "data": portable(data)}
+    if schema is not None:
+        envelope["schema"] = schema
+    arguments = () if schema_id is None else ("--schema-id", schema_id)
+    return dumps(Bridge(bridge).normalize("--encode-result", envelope, *arguments))
 
 
 def decode_result(
@@ -158,6 +209,7 @@ def decode_result(
     *,
     bridge: str | os.PathLike[str] | None = None,
     schemas: Mapping[str, Mapping[str, Any]] | None = None,
+    preserve_types: bool = False,
 ) -> Any:
     """Validate a versioned result and project its data to exact Python values."""
     try:
@@ -171,23 +223,34 @@ def decode_result(
     normalized = Bridge(bridge).normalize("--normalize-result", envelope)
     if "data" not in normalized:
         raise AdapterError("Bridge.Protocol", "The normalized result has no data.")
-    return _project(normalized["data"])
+    return _project(normalized["data"], preserve_types)
 
+
+_SEMANTIC_TYPES = {
+    "bytesize": ByteSize, "duration": Duration, "timestamp": Timestamp,
+    "calendar-date": CalendarDate, "time-of-day": TimeOfDay, "semver": SemanticVersion,
+    "percentage": Percentage, "transfer-rate": TransferRate, "binary": BinaryData,
+}
 
 _FRACTION = re.compile(r"\.([0-9]+)")
 
 
-def _project(value: Any) -> Any:
+def _project(value: Any, preserve_types: bool) -> Any:
     if isinstance(value, list):
-        return [_project(item) for item in value]
+        return [_project(item, preserve_types) for item in value]
     if not isinstance(value, dict):
         return value
     if value.keys() != {"$type", "value"}:
-        return {key: _project(item) for key, item in value.items()}
+        return {key: _project(item, preserve_types) for key, item in value.items()}
 
     kind, exact = value["$type"], value["value"]
     if kind == "record":
-        return {key: _project(item) for key, item in exact.items()}
+        return {key: _project(item, preserve_types) for key, item in exact.items()}
+    if preserve_types:
+        constructor = _SEMANTIC_TYPES.get(kind)
+        if constructor is None:
+            raise AdapterError("Bridge.Protocol", f"Unknown normalized type {kind!r}.")
+        return constructor(base64.b64decode(exact, validate=True) if kind == "binary" else exact)
     if kind == "duration":
         return timedelta(microseconds=exact // 1000) if exact % 1000 == 0 else exact
     if kind in {"timestamp", "time-of-day"}:

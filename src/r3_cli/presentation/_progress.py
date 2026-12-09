@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
-from ._components import Component, Diagnostic, InlineContent, Symbol, View, _nodes, _require_string
+from ._components import Component, Diagnostic, InlineContent, Symbol, View, _nodes, _require_string, _single_line
 from ._data import _integer
 from ._transport import Bridge
 
@@ -93,7 +93,7 @@ class TaskDisplay(Component):
 
     def __init__(self, title: str, detail: str | None = None, state: TaskState | str = TaskState.RUNNING,
                  spinner: Spinner | None = None, diagnostic: Diagnostic | None = None) -> None:
-        self.title = _require_string(title, "title")
+        self.title = _single_line(title, "title")
         self.detail = detail
         self.state = TaskState(state)
         self.spinner = spinner
@@ -144,8 +144,18 @@ class StagesDisplay(Component):
             stages = tuple(stages[0])
         if not all(isinstance(stage, (ActivityDisplay, ProgressDisplay)) for stage in stages):
             raise TypeError("Expected activity or progress displays as stages.")
-        self.title = _require_string(title, "title")
+        self.title = _single_line(title, "title")
+        from ._session import TaskHandle
+
         self.stages = tuple(View(stage) for stage in stages)
+        for stage in self.stages:
+            stage._handle = TaskHandle()
+
+    def stage_at(self, index: int):
+        """Return the reserved handle for an ordered stage."""
+        if not 0 <= index < len(self.stages):
+            raise IndexError("Stage index is out of range.")
+        return self.stages[index].handle
 
     def _node(self, bridge: Bridge) -> dict:
         return {"kind": "stages-display", "title": self.title, "stages": _nodes(self.stages, bridge)}

@@ -2,11 +2,16 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from datetime import date, time, timedelta
+from decimal import Decimal
 from types import MappingProxyType
 from typing import Any
 
-from ._components import Alignment, Component, InlineContent, Line, _component, _require_string, _text
-from ._data import portable
+from ._components import Alignment, Component, InlineContent, Line, _TableNode, _component, _single_line, _text
+from ._data import (
+    ByteSize, CalendarDate, Duration, Percentage, TimeOfDay, Timestamp, TransferRate,
+    encode_result, portable,
+)
 from ._transport import AdapterError, Bridge
 
 
@@ -43,7 +48,7 @@ class Column:
             raise ValueError("A column cannot use justified alignment.")
         if presentation is not None and not callable(presentation):
             raise TypeError("The column's presentation must be callable.")
-        if not _require_string(header, "header").strip():
+        if not _single_line(header, "header").strip():
             raise ValueError("A column needs a header.")
         object.__setattr__(self, "header", header)
         object.__setattr__(self, "selector", selected)
@@ -98,11 +103,16 @@ class Table(Component):
             for r, row in enumerate(self.rows)
         )
         self._presented = tuple(
-            tuple(None if column.presentation is None else _component(column.presentation(value), InlineContent)
-                  for column, value in zip(self.columns, selected))
-            for selected in self._selected
+            tuple(_present_cell(column, value, row_index, column_index)
+                  for column_index, (column, value) in enumerate(zip(self.columns, selected)))
+            for row_index, selected in enumerate(self._selected)
         )
-        self._custom = any(column.presentation is not None for column in self.columns)
+        self._custom = any(cell is not None for row in self._presented for cell in row)
+        self._categories = tuple(
+            _column_category(row[index] for row in self._selected)
+            for index in range(len(self.columns))
+        ) if any(column.alignment == Alignment.AUTO for column in self.columns) else ()
+        self._uses_projection = False
         self._wire = self._capture_wire()
         self._normalized: dict[str, Any] | None = None
 
@@ -120,6 +130,7 @@ class Table(Component):
                 for row in self.rows
             ]
         except TypeError:
+            self._uses_projection = True
             rows = [
                 [_portable_cell(value, shown) for value, shown in zip(row, presented)]
                 for row, presented in zip(self._selected, self._presented)
@@ -130,7 +141,7 @@ class Table(Component):
         return {"mode": "construct", "component": {"kind": "table", "columns": columns, "rows": rows}}
 
     def _input(self, bridge: Bridge) -> dict[str, Any]:
-        return super()._input(bridge) if self._custom else self._wire
+        return super()._input(bridge) if self._custom or self._uses_projection else self._wire
 
     def _node(self, bridge: Bridge) -> dict[str, Any]:
         if self._normalized is None:
@@ -139,12 +150,22 @@ class Table(Component):
         if not isinstance(node, dict) or node.get("kind") != "table":
             raise AdapterError("Bridge.Protocol", "Expected a normalized table.")
         if not self._custom:
-            return dict(node)
+            return _TableNode(node, self._categories)
         rows = [
             [cell if shown is None else shown._node(bridge) for cell, shown in zip(row, presented)]
             for row, presented in zip(node["rows"], self._presented)
         ]
-        return {**node, "rows": rows}
+        return _TableNode({**node, "rows": rows}, self._categories)
+
+
+def encode_table(table: Table, **options) -> str:
+    """Encode captured table rows, retaining hidden fields and positional values."""
+    if not isinstance(table, Table):
+        raise TypeError("Expected a Table.")
+    return encode_result([
+        row if isinstance(row, (Mapping, tuple)) else selected
+        for row, selected in zip(table.rows, table._selected)
+    ], **options)
 
 
 def _capture_row(row: object) -> object:
@@ -162,8 +183,38 @@ def _capture_row(row: object) -> object:
 def _select(column: Column, row: object, row_index: int, column_index: int) -> object:
     try:
         return column._value(row)
-    except (IndexError, KeyError, TypeError) as error:
+    except Exception as error:
         raise ValueError(f"Cannot select row {row_index + 1}, column {column_index + 1} ({column.header!r}).") from error
+
+
+def _present_cell(column: Column, value: object, row_index: int, column_index: int):
+    if column.presentation is None:
+        return value if isinstance(value, InlineContent) else None
+    try:
+        return _component(column.presentation(value), InlineContent)
+    except Exception as error:
+        raise ValueError(
+            f"Cannot present row {row_index + 1}, column {column_index + 1} ({column.header!r})."
+        ) from error
+
+
+def _column_category(values: Iterable[object]) -> str:
+    categories = {_value_category(value) for value in values if value is not None}
+    return next(iter(categories), "other") if len(categories) <= 1 else "mixed"
+
+
+def _value_category(value: object) -> str:
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float, Decimal, ByteSize, Percentage, TransferRate)):
+        return "number"
+    if isinstance(value, str):
+        return "text"
+    if isinstance(value, (date, time, Timestamp, CalendarDate, TimeOfDay)):
+        return "date-time"
+    if isinstance(value, (timedelta, Duration)):
+        return "duration"
+    return "other"
 
 
 def _portable_cell(value: object, presented: Component | None):
@@ -237,11 +288,24 @@ class Tree(Component):
         if id(node) in seen:
             raise ValueError("A tree node cannot occupy two positions or form a cycle.")
         seen.add(id(node))
-        return node.presentation, tuple(Tree._capture(child, seen) for child in node.children)
+        data = MappingProxyType(dict(node.data))
+        return node.presentation, data, tuple(Tree._capture(child, seen) for child in node.children)
 
     def _node(self, bridge: Bridge) -> dict[str, Any]:
         def describe(snapshot: tuple) -> dict[str, Any]:
-            line, children = snapshot
+            line, _, children = snapshot
             return {"line": line._node(bridge), "children": [describe(child) for child in children]}
 
         return {"kind": "tree", "root": describe(self._snapshot)}
+
+
+def encode_tree(tree: Tree, **options) -> str:
+    """Encode the captured node fields and ordered children of a Tree."""
+    if not isinstance(tree, Tree):
+        raise TypeError("Expected a Tree.")
+
+    def data_for(snapshot):
+        _, data, children = snapshot
+        return {"data": data, "children": [data_for(child) for child in children]}
+
+    return encode_result(data_for(tree._snapshot), **options)
