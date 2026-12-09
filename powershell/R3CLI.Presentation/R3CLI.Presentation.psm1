@@ -28,7 +28,7 @@ Export-ModuleMember -Function @(
     'New-R3CliBoundField', 'New-R3CliBoundView', 'New-R3CliTaskProgress', 'Complete-R3CliTask',
     'ConvertTo-R3CliJson', 'ConvertFrom-R3CliResult', 'ConvertTo-R3CliResult',
     'ConvertTo-R3CliTableResult', 'ConvertTo-R3CliTreeResult',
-    'New-R3CliText', 'New-R3CliSubtext', 'New-R3CliColoredText', 'New-R3CliLine', 'New-R3CliView',
+    'New-R3CliText', 'New-R3CliSubtext', 'New-R3CliColoredText', 'New-R3CliInline', 'New-R3CliLine', 'New-R3CliView',
     'New-R3CliTitle', 'New-R3CliCommand', 'New-R3CliBlankLine', 'New-R3CliField',
     'New-R3CliSeparator', 'New-R3CliTabLeader', 'New-R3CliSection', 'New-R3CliBanner', 'New-R3CliLiteralBlock',
     'New-R3CliWarning', 'New-R3CliInfo', 'New-R3CliSuccess', 'New-R3CliFailure', 'New-R3CliActivity', 'New-R3CliDiagnostic',

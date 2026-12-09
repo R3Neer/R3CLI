@@ -31,7 +31,7 @@ function Test-R3CliInlineItem {
     param([AllowNull()][object] $Value)
 
     $Value -is [string] -or ($Value -is [Collections.IDictionary] -and
-        $Value['kind'] -cin @('text', 'subtext', 'colored-text', 'command', 'tab-leader', 'spinner',
+        $Value['kind'] -cin @('text', 'subtext', 'colored-text', 'command', 'tab-leader', 'spinner', 'inline',
             'option-name', 'argument-name', 'syntax-sequence', 'optional', 'repeated', 'alternatives'))
 }
 
@@ -251,6 +251,20 @@ function New-R3CliColoredActivity {
     [CmdletBinding()]
     param([Parameter(Mandatory, Position = 0)][AllowEmptyString()][string] $Body)
     New-R3CliActivity (New-R3CliColoredText $Body)
+}
+
+function New-R3CliInline {
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0, ValueFromRemainingArguments)]
+        [ValidateNotNull()][AllowEmptyCollection()][object[]] $Items = @()
+    )
+
+    $children = @(foreach ($item in $Items) {
+        if (-not (Test-R3CliInlineItem $item)) { throw 'Expected an inline component or a string.' }
+        ConvertTo-R3CliAuthoringItem $item
+    })
+    New-R3CliComponent inline @{ items = $children }
 }
 
 function New-R3CliLine {

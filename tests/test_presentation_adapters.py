@@ -779,6 +779,17 @@ class PresentationAdapters(unittest.TestCase):
         for text in ("Remaining: 7", "Colored: 7", "Bound view: 5", "Direct: closed", "Second: closed"):
             self.assertNotIn(text, stderr)
 
+    def test_powershell_inline_groups_replay_and_refresh_inside_cells(self):
+        source = (ROOT / "tests" / "PowerShell.Presentation.Inline.ps1").read_text(encoding="utf-8")
+        output, stderr = self.run_powershell(source, "-Config", str(self.config))
+        self.assertIn("-> name.before", stderr)
+        self.assertIn("name....after", stderr)
+        self.assertNotIn("name....closed", stderr)
+        self.assertEqual("closed", output["component"]["rows"][0][0]["items"][1]["items"][1]["text"])
+        validator = _schema_validators().get(PRESENTATION)
+        if validator is not None:
+            validator.validate(output)
+
     def test_powershell_configuration_file_destination_and_bridge_errors(self):
         source = (ROOT / "tests" / "PowerShell.Presentation.Configuration.ps1").read_text(encoding="utf-8")
         output, stderr = self.run_powershell(source, "-Config", str(self.config))
