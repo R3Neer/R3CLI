@@ -18,7 +18,7 @@ r3cli activity-display <title: string> [--state <string>] [--detail <string>] [-
 
 ## Rules
 
-The initial state defaults to `running`. Update the same root handle with an explicit replacement when task information changes. Close freezes the last state. Task execution remains in the caller.
+The initial state defaults to `running`. Mount a standalone task with `r3cli show --task`, and use `r3cli update` to replace its current display. `r3cli finish-task` replaces its spinner with the outcome and freezes it. Task execution remains in the caller. See [[docs/integration/adapters/nushell/components/progress-display|Progress Display]] for the completion contract.
 
 ## Example
 

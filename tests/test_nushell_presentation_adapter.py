@@ -333,6 +333,45 @@ print 'finished mounted views'
 """
 
 
+NUSHELL_BINDINGS_AND_TASKS = r"""
+plugin use r3cli
+
+let state = (r3cli state {count: 1, bytes: 2kib})
+let prefix = 'Bound count'
+let text = (r3cli bound-text $state {|data| $"($prefix) ($data.count)" })
+let hint = (r3cli bound-subtext $state {|data| $"Hint ($data.count)" })
+let colored = (r3cli bound-colored-text $state {|data| $"Color ($data.count)" } --token accent.foreground)
+let field = (r3cli bound-field 'Bytes' $state {|data| $data.bytes })
+let content = (r3cli bound-view $state {|data|
+    if $data.count == 7 { error make {msg: 'Projection cannot display seven.'} }
+    [($"View count ($data.count)")]
+})
+let nested = (r3cli view --mount $content)
+let parent = (r3cli show (r3cli line $text ' / ' $hint ' / ' $colored) $field $nested)
+r3cli set-state $state {count: 2, bytes: 4kib}
+let current = (r3cli get-state $state)
+if $current.bytes != 4kib { error make {msg: 'Native filesize was lost from state.'} }
+let snapshot = ($field | r3cli to-json | from json)
+if $snapshot.component.text != '4 KiB' { error make {msg: 'Export did not capture the current state.'} }
+let rejected = (try { r3cli set-state $state {count: 7, bytes: 8kib}; false } catch { true })
+if (not $rejected) or ((r3cli get-state $state).count != 2) {
+    error make {msg: 'A rejected projection must leave state unchanged.'}
+}
+r3cli close (r3cli mounted-view $nested)
+r3cli set-state $state {count: 7, bytes: 8kib}
+r3cli update $parent $text $nested | ignore
+r3cli close $parent
+r3cli set-state $state {count: 9, bytes: 16kib}
+let task = (r3cli progress-display Copy 1 4 --unit files | r3cli show --task)
+r3cli finish-task $task failed --progress (r3cli task-progress 4 4 --unit files) --diagnostic (r3cli diagnostic error Copy.Missing 'File missing.')
+let frozen = (try { r3cli finish-task $task succeeded; false } catch { true })
+if not $frozen { error make {msg: 'A finished task must reject another outcome.'} }
+let cancelled = (r3cli show --task (r3cli activity-display CancelTest))
+r3cli finish-task $cancelled cancelled
+print 'bindings and tasks completed'
+"""
+
+
 class NushellPresentationAdapter(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -440,6 +479,15 @@ class NushellPresentationAdapter(unittest.TestCase):
         self.assertNotEqual(plugin, bridge)
         self.wait_for_exit(plugin, bridge)
         return report
+
+    def test_nushell_bindings_and_task_completion(self):
+        stdout, stderr = self.run_presentation_driver(NUSHELL_BINDINGS_AND_TASKS, with_module=True)
+        self.assertIn("bindings and tasks completed", stdout)
+        for text in ("Bound count 1", "Bound count 2", "Hint 2", "Color 2", "View count 2", "Bound count 7",
+                     "Copy 4/4 files", "File missing.", "CancelTest"):
+            self.assertIn(text, stderr)
+        for text in ("View count 7", "Bound count 9"):
+            self.assertNotIn(text, stderr)
 
     def test_nushell_mounts_keep_identity_and_use_inherited_stdout(self):
         stdout, stderr = self.run_presentation_driver(NUSHELL_MOUNTS, with_module=True)

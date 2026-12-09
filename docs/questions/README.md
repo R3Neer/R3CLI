@@ -14,7 +14,6 @@ Each document identifies one active design decision. Questions do not define the
 | [[docs/questions/adapter-derivation]] | Native-language reusable contract specializations |
 | [[docs/questions/cli-value-types]] | Typed argument/option definitions and conversion |
 | [[docs/questions/help-option-parsing]] | Parsing boundaries for variadic help/explain sections |
-| [[docs/questions/nushell-state-binding]] | Observable state and callbacks in Nushell |
 | [[docs/questions/adapter-bootstrap]] | Installation and first-use resolution |
 | [[docs/questions/shell-presentation-queries]] | Deferred until Nushell parity and the Command System |
 

@@ -14,11 +14,12 @@ Build secondary text. See [[docs/presentation/components/subtext|Subtext in C#]]
 
 ```text
 r3cli subtext <value: any> [--alignment <string>] -> record
+r3cli bound-subtext <state: record> <project: closure> [--alignment <string>] -> record
 ```
 
 ## Rules
 
-Conversion follows [[docs/integration/adapters/nushell/components/text|Text]]. Use Subtext as its own block or inside an inline flow or message. A container governs alignment for embedded pieces.
+Conversion follows [[docs/integration/adapters/nushell/components/text|Text]]. Use Subtext as its own block or inside an inline flow or message. A container governs alignment for embedded pieces. Use `r3cli bound-subtext` to project a value through [[docs/integration/adapters/nushell/bindings|observable state]].
 
 ## Example
 

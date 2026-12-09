@@ -133,6 +133,46 @@ export def 'r3cli view' [...children: any, --mount]: nothing -> record {
     if $mount { $view | insert _r3cliMount (random uuid) } else { $view }
 }
 
+def binding [kind: string, state: record, projection: closure]: nothing -> record {
+    {kind: $kind, _r3cliState: $state, _r3cliProjection: $projection}
+}
+
+export def 'r3cli bound-text' [state: record, project: closure, --alignment: string]: nothing -> record {
+    binding text $state {|value| r3cli text (do $project $value) --alignment $alignment }
+}
+
+export def 'r3cli bound-subtext' [state: record, project: closure, --alignment: string]: nothing -> record {
+    binding subtext $state {|value| r3cli subtext (do $project $value) --alignment $alignment }
+}
+
+export def 'r3cli bound-colored-text' [
+    state: record, project: closure, --colour: string, --token: string, --alignment: string
+]: nothing -> record {
+    binding colored-text $state {|value|
+        r3cli colored-text (do $project $value) --colour $colour --token $token --alignment $alignment
+    }
+}
+
+export def 'r3cli bound-field' [
+    label: string, state: record, project: closure, separator?: record
+]: nothing -> record {
+    binding field $state {|value| r3cli field $label (do $project $value) $separator }
+}
+
+export def 'r3cli bound-view' [state: record, build: closure]: nothing -> record {
+    binding view $state {|value|
+        let content = (do $build $value)
+        let type = ($content | describe)
+        if $content == null {
+            r3cli view
+        } else if ($type | str starts-with list) or ($type | str starts-with table) {
+            r3cli view ...$content
+        } else {
+            r3cli view $content
+        }
+    }
+}
+
 export def 'r3cli title' [text: string]: nothing -> record {
     {kind: title, text: $text}
 }

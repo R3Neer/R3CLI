@@ -14,11 +14,12 @@ Display a label and its value together. See [[docs/presentation/components/field
 
 ```text
 r3cli field <label: string> <value: any> [separator: record] -> record
+r3cli bound-field <label: string> <state: record> <project: closure> [separator: record] -> record
 ```
 
 ## Rules
 
-The separator is a third positional argument. Reuse a TabLeader with the same target to align neighbouring values. A native or tagged semantic value uses the shared Field formatting. The exported Field contains display text. Use a Table or structured result to retain data for filtering.
+The separator is a third positional argument. Reuse a TabLeader with the same target to align neighbouring values. A native or tagged semantic value uses the shared Field formatting. The exported Field contains display text. Use a Table or structured result to retain data for filtering. Use `r3cli bound-field` to project a changing value from [[docs/integration/adapters/nushell/bindings|observable state]].
 
 ## Example
 

@@ -35,6 +35,8 @@ r3cli close $view
 
 See [[docs/integration/adapters/python/session-v2|Shared session protocol v2]]. The plugin transport follows the [Nushell plugin protocol](https://www.nushell.sh/contributor-book/plugin_protocol_reference.html).
 
+Read [[docs/integration/adapters/nushell/bindings|State bindings]] for the supported projections and assignment lifecycle. A `r3cli show --task` handle or a mounted stage handle supports `r3cli finish-task`, which publishes the final state and freezes the task in the same operation.
+
 ## Component references
 
 - [[docs/integration/adapters/nushell/components/activity-display|Activity Display]]

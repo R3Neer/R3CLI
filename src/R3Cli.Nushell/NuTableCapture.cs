@@ -7,7 +7,8 @@ namespace R3Cli.Nushell;
 internal static class NuTableCapture
 {
     /// <summary>Produces a replayable table while preserving the original values' alignment categories.</summary>
-    internal static JsonObject Describe(JsonObject authored, JsonArray cells, object[] path, JsonArray hints)
+    internal static JsonObject Describe(JsonObject authored, JsonArray cells, object[] path, JsonArray hints,
+        NuPlacement? placement, int inputIndex)
     {
         if (authored["component"] is not JsonObject tableInput || tableInput["columns"] is not JsonArray declaredColumns ||
             tableInput["rows"] is not JsonArray sourceRows || sourceRows.Count != cells.Count)
@@ -57,7 +58,7 @@ internal static class NuTableCapture
             var overrides = (JsonArray)cells[row]!;
             for (int column = 0; column < overrides.Count; column++)
                 if (overrides[column]!["presentation"] is { } presentation)
-                    visualRows[row]![column] = NuPresentationInput.Resolve(presentation, [.. path, "rows", row, column], hints);
+                    visualRows[row]![column] = NuPresentationInput.Resolve(presentation, [.. path, "rows", row, column], hints, placement, inputIndex);
         }
         return snapshot;
     }

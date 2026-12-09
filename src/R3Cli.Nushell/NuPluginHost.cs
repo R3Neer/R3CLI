@@ -13,6 +13,8 @@ internal sealed class NuPluginHost(TextReader input, TextWriter output, NuComman
 
     private readonly Dictionary<ulong, StreamCall> _streams = [];
     private bool _gcDisabled;
+    private ulong _nextEngineCall;
+    private bool _evaluatingProjection;
     private bool _goodbye;
 
     internal void Run()
@@ -160,10 +162,17 @@ internal sealed class NuPluginHost(TextReader input, TextWriter output, NuComman
 
     private void Execute(Invocation invocation, JsonElement? value)
     {
+        if (_evaluatingProjection)
+        {
+            ReplyError(invocation.Id, "Binding.Reentrant", "A state projection cannot call the R3CLI plugin.", invocation.Span);
+            return;
+        }
+
         JsonNode? result;
         try
         {
-            result = commands.Run(invocation.Name, invocation.Span, invocation.Positional, invocation.Named, value);
+            result = commands.Run(invocation.Name, invocation.Span, invocation.Positional, invocation.Named, value,
+                (closure, state) => Evaluate(invocation.Id, closure, state));
         }
         catch (BridgeRequestException error)
         {
@@ -177,12 +186,71 @@ internal sealed class NuPluginHost(TextReader input, TextWriter output, NuComman
         }
         finally
         {
-            SetGcDisabled(commands.HasOpenSession);
+            SetGcDisabled(commands.KeepAlive);
         }
 
         object pipeline = result is null ? "Empty" : new { Value = new JsonNode?[] { result, null } };
         Reply(invocation.Id, new { PipelineData = pipeline });
     }
+
+    private JsonElement Evaluate(ulong context, JsonNode closure, JsonElement state)
+    {
+        ulong id = ++_nextEngineCall;
+        _evaluatingProjection = true;
+        try
+        {
+            Send(new
+            {
+                EngineCall = new
+                {
+                    context, id,
+                    call = new
+                    {
+                        EvalClosure = new
+                        {
+                            closure = new { item = closure["val"], span = closure["span"] },
+                            positional = new[] { state }, input = "Empty",
+                            redirect_stdout = true, redirect_stderr = false
+                        }
+                    }
+                }
+            });
+            while (!_goodbye && input.ReadLine() is { } line)
+            {
+                using var document = JsonDocument.Parse(line, DocumentOptions);
+                var message = document.RootElement;
+                if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("EngineCallResponse", out var response))
+                {
+                    ReadMessage(message);
+                    continue;
+                }
+                if (response[0].GetUInt64() != id)
+                    throw new JsonException("The Nushell engine returned an unrelated projection response.");
+                var result = response[1];
+                if (result.TryGetProperty("Error", out var error))
+                    throw ProjectionError(error);
+                var pipeline = result.GetProperty("PipelineData");
+                if (pipeline.ValueKind == JsonValueKind.Object && pipeline.TryGetProperty("Value", out var value))
+                {
+                    if (value[0].TryGetProperty("Error", out error))
+                        throw ProjectionError(error.GetProperty("error"));
+                    return value[0].Clone();
+                }
+                if (pipeline.ValueKind == JsonValueKind.Object &&
+                    (pipeline.TryGetProperty("ListStream", out var stream) || pipeline.TryGetProperty("ByteStream", out stream)))
+                    Send(new { Drop = stream.GetProperty("id").GetUInt64() });
+                throw new BridgeRequestException("Binding.Invalid", "A projection must return one component value.");
+            }
+            throw new BridgeRequestException("Binding.Interrupted", "Nushell closed while evaluating a state projection.");
+        }
+        finally
+        {
+            _evaluatingProjection = false;
+        }
+    }
+
+    private static BridgeRequestException ProjectionError(JsonElement error) =>
+        new("Binding.Projection", error.GetProperty("msg").GetString() ?? "The state projection failed.");
 
     private void SetGcDisabled(bool disabled)
     {

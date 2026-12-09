@@ -15,11 +15,13 @@ The adapter converts a Nushell value to display text and captures its optional a
 ```text
 r3cli text <value: any> [--alignment <string>] -> record
 r3cli colored-text <value: any> [--colour <string> | --token <string>] [--alignment <string>] -> record
+r3cli bound-text <state: record> <project: closure> [--alignment <string>] -> record
+r3cli bound-colored-text <state: record> <project: closure> [--colour <string> | --token <string>] [--alignment <string>] -> record
 ```
 
 ## Rules
 
-Strings are retained. The adapter converts scalar values with `into string`, uses NUON where that conversion is unavailable, and displays `null` for a null value. Alignment accepts `left`, `center`, `right` or `justify` when the component governs its own block. Omit both colour options to inherit the placement's colour.
+Strings are retained. The adapter converts scalar values with `into string`, uses NUON where that conversion is unavailable, and displays `null` for a null value. Alignment accepts `left`, `center`, `right` or `justify` when the component governs its own block. Omit both colour options to inherit the placement's colour. The bound factories project a native value through the same conversions. See [[docs/integration/adapters/nushell/bindings|State bindings]].
 
 ## Example
 

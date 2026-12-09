@@ -90,7 +90,10 @@ internal static class NuValues
         {
             if (result.ContainsKey(item.Name))
                 throw new JsonException($"Duplicate Nushell record field '{item.Name}'.");
-            result.Add(item.Name, Read(item.Value));
+            // Keep the engine's closure opaque until it is sent back in EvalClosure.
+            result.Add(item.Name, item.Name == "_r3cliProjection" && item.Value.TryGetProperty("Closure", out var closure)
+                ? JsonNode.Parse(closure.GetRawText())
+                : Read(item.Value));
         }
         return result;
     }

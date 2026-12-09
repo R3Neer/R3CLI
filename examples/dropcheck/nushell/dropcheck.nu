@@ -69,7 +69,7 @@ def help-command [rest: list<string>] {
 }
 
 def run-operation [options: record] {
-    let stages = if $options.command == verify and $options.format == human { begin-verification }
+    let stages = if $options.command == verify and $options.format == human { begin-verification $options.compact }
     let parsed = (try {
         {manifest: (load-manifest $options.manifest), error: null}
     } catch {|err|

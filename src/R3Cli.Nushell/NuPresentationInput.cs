@@ -6,7 +6,7 @@ namespace R3Cli.Nushell;
 internal static class NuPresentationInput
 {
     /// <summary>Resolves native capture metadata and annotates the replay input with table alignment hints.</summary>
-    internal static JsonObject Prepare(JsonNode? value, JsonArray? mounts = null, int inputIndex = 0)
+    internal static JsonObject Prepare(JsonNode? value, NuPlacement? placement = null, int inputIndex = 0)
     {
         if (value is JsonValue scalar && scalar.TryGetValue<string>(out string? text))
             value = new JsonObject { ["kind"] = "text", ["text"] = text };
@@ -22,7 +22,7 @@ internal static class NuPresentationInput
             throw new BridgeRequestException("Input.Invalid", "Expected text or an R3CLI component.");
 
         var hints = new JsonArray();
-        JsonNode? component = Resolve(record, [], hints, mounts, inputIndex);
+        JsonNode? component = Resolve(record, [], hints, placement, inputIndex);
         var input = new JsonObject
         {
             ["mode"] = "description",
@@ -34,30 +34,36 @@ internal static class NuPresentationInput
     }
 
     /// <summary>Resolves an authored subtree at its path within the outgoing presentation document.</summary>
-    internal static JsonNode? Resolve(JsonNode? value, object[] path, JsonArray hints, JsonArray? mounts = null, int inputIndex = 0)
+    internal static JsonNode? Resolve(JsonNode? value, object[] path, JsonArray hints, NuPlacement? placement = null, int inputIndex = 0)
     {
         if (value is JsonArray array)
-            return new JsonArray([.. array.Select((item, index) => Resolve(item, [.. path, index], hints, mounts, inputIndex))]);
+            return new JsonArray([.. array.Select((item, index) => Resolve(item, [.. path, index], hints, placement, inputIndex))]);
         if (value is not JsonObject record)
             return value?.DeepClone();
 
+        if (record.ContainsKey("_r3cliProjection"))
+        {
+            if (placement is null)
+                throw new BridgeRequestException("Binding.Invalid", "A binding requires a Nushell projection context.");
+            record = (JsonObject)placement.Bindings.Render(record, [inputIndex, .. path], placement);
+        }
         if (record["_r3cliCells"] is JsonArray cells)
-            return NuTableCapture.Describe(record, cells, path, hints);
+            return NuTableCapture.Describe(record, cells, path, hints, placement, inputIndex);
         if (record.TryGetPropertyValue("_r3cliField", out var field))
         {
             string label = record["label"]?.GetValue<string>()
                 ?? throw new ArgumentException("A field needs a label.");
             var captured = Snapshot(new Field(label, NuResultInput.Decode(field)));
             if (record["separator"] is { } separator)
-                captured["separator"] = Resolve(separator, [.. path, "separator"], hints);
+                captured["separator"] = Resolve(separator, [.. path, "separator"], hints, placement, inputIndex);
             return captured;
         }
         if (record["_r3cliTreeNode"] is not null)
         {
             return new JsonObject
             {
-                ["line"] = Resolve(record["line"], [.. path, "line"], hints),
-                ["children"] = Resolve(record["children"], [.. path, "children"], hints)
+                ["line"] = Resolve(record["line"], [.. path, "line"], hints, placement, inputIndex),
+                ["children"] = Resolve(record["children"], [.. path, "children"], hints, placement, inputIndex)
             };
         }
         if (record["mode"]?.GetValue<string>() is "construct")
@@ -77,18 +83,29 @@ internal static class NuPresentationInput
         if (record.ContainsKey("version"))
             return record["component"]?.DeepClone() ?? throw new ArgumentException("Expected a presentation component.");
 
-        if (mounts is not null && record["_r3cliMount"] is JsonValue placement)
+        if (placement is { IsLive: true } && record["_r3cliMount"] is JsonValue mount)
         {
-            if (record["kind"]?.GetValue<string>() != "view" || !placement.TryGetValue<string>(out string? key))
+            if (record["kind"]?.GetValue<string>() != "view" || !mount.TryGetValue<string>(out string? key) || key is null)
                 throw new ArgumentException("Expected a mountable View.");
-            mounts.Add(new JsonObject { ["key"] = key, ["path"] = PathArray([inputIndex, .. path]) });
+            placement.Mounts.Add(new JsonObject { ["key"] = key, ["path"] = PathArray([inputIndex, .. path]) });
+            if (placement.MountedTask(key) is { } task)
+                return ExistingMount(task);
         }
         var resolved = new JsonObject();
         foreach (var (name, child) in record)
             if (name is not ("_r3cliHelpAnchors" or "_r3cliMount"))
-                resolved.Add(name, Resolve(child, [.. path, name], hints, mounts, inputIndex));
+                resolved.Add(name, Resolve(child, [.. path, name], hints, placement, inputIndex));
         return resolved;
     }
+
+    // The host reuses the existing mount. Its input still needs to pass description validation.
+    private static JsonObject ExistingMount(bool task) => new()
+    {
+        ["kind"] = "view",
+        ["children"] = task
+            ? new JsonArray(new JsonObject { ["kind"] = "activity-display", ["title"] = "Task", ["state"] = "pending" })
+            : new JsonArray()
+    };
 
     /// <summary>Serializes a core component as a JSON component record without its document envelope.</summary>
     internal static JsonObject Snapshot(IComponent component) =>

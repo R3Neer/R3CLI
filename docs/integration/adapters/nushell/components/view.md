@@ -14,6 +14,7 @@ Group presentation components in display order. See [[docs/presentation/componen
 
 ```text
 r3cli view [...children: any] [--mount] -> record
+r3cli bound-view <state: record> <build: closure> -> record
 r3cli show [...content: any] [--output <string>] -> record
 r3cli mounted-view [view: record] -> record
 r3cli update <handle: record> [ ...content: any ] -> record
@@ -23,7 +24,7 @@ r3cli remove [handle: record] -> nothing
 
 ## Rules
 
-Strings become Text. Show and Update accept piped content as well as arguments. Close and Remove accept a piped or positional handle. Use the same handle to replace, freeze or remove a group in the same session. After showing a parent, pass its original mounted view record to `r3cli mounted-view`, positionally or through the pipeline. Including that same view in a parent update preserves the child's handle and live contents. Closing a parent freezes its mounted descendants. Removing a parent or omitting a child from a parent replacement removes the corresponding nested handles.
+Strings become Text. Show and Update accept piped content as well as arguments. Close and Remove accept a piped or positional handle. Use the same handle to replace, freeze or remove a group in the same session. After showing a parent, pass its original mounted view record to `r3cli mounted-view`, positionally or through the pipeline. Including that same view in a parent update preserves the child's handle and live contents. Closing a parent freezes its mounted descendants. Removing a parent or omitting a child from a parent replacement removes the corresponding nested handles. Place `r3cli bound-view` inside a mounted view when its dynamic content needs its own removable group. See [[docs/integration/adapters/nushell/bindings|State bindings]].
 
 ## Example
 
