@@ -4,111 +4,113 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unittest
+import xml.etree.ElementTree as ET
 from base64 import b64encode
 from datetime import datetime, time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from artifacts import ArtifactCache, ROOT, nuget_source, python_key
 from fixtures import make_fixtures
-from jsonschema import Draft202012Validator
 
 EXAMPLE = Path(__file__).resolve().parents[1]
-SCHEMAS = EXAMPLE.parents[1] / "docs" / "schemas"
+SCHEMAS = ROOT / "docs" / "schemas"
 LANGUAGES = ("csharp", "python", "powershell", "nushell")
 TIMEOUT = 45
 
 
 def load_validator(filename):
+    from jsonschema import Draft202012Validator
+
     return Draft202012Validator(
         json.loads((SCHEMAS / filename).read_text(encoding="utf-8"))
     )
 
 
-def bootstrap(options, directory):
+def build_csharp(options, bundle, directory, env):
+    directory.mkdir(parents=True, exist_ok=True)
+    project = EXAMPLE / "csharp" / "Dropcheck.csproj"
+    artifacts = directory / "dotnet"
+    restore_config = directory / "NuGet.Config"
+    config = ET.Element("configuration")
+    sources = ET.SubElement(config, "packageSources")
+    ET.SubElement(sources, "clear")
+    ET.SubElement(sources, "add", key="bundle", value=str(bundle / "dotnet"))
+    ET.SubElement(sources, "add", key="dependencies", value=nuget_source(options.nuget_source))
+    mapping = ET.SubElement(config, "packageSourceMapping")
+    ET.SubElement(ET.SubElement(mapping, "packageSource", key="bundle"), "package", pattern="R3Cli")
+    ET.SubElement(ET.SubElement(mapping, "packageSource", key="dependencies"), "package", pattern="*")
+    ET.ElementTree(config).write(restore_config, encoding="utf-8", xml_declaration=True)
+    subprocess.run(
+        [options.dotnet, "build", str(project), "-c", "Release", "--artifacts-path", str(artifacts),
+         f"-p:RestoreConfigFile={restore_config}", "-p:NuGetAudit=false", "--nologo", "-v:q"],
+        cwd=ROOT, check=True, env=dict(env, NUGET_PACKAGES=str(directory / "nuget-packages")), timeout=120,
+    )
+    (binary,) = (artifacts / "bin").glob("*/release/Dropcheck.dll")
+    return binary
+
+
+def install_python(bundle, wheelhouse, packages, env):
+    (wheel,) = (bundle / "python").glob("r3_cli-*.whl")
+    subprocess.run(
+        [sys.executable, "-B", "-m", "pip", "--isolated", "install", "--no-index",
+         "--find-links", str(wheelhouse.resolve(strict=True)), "--target", str(packages),
+         "--disable-pip-version-check", "-q", str(wheel)],
+        check=True, env=env, timeout=120,
+    )
+
+
+def bootstrap(options, directory, *, cache=None, key=None, demo=False):
     bundle = options.bundle.resolve(strict=True)
     env = dict(os.environ)
     env.update(
         PYTHONUTF8="1",
         PYTHONDONTWRITEBYTECODE="1",
-        NO_COLOR="1",
         R3CLI_BUNDLE=str(bundle),
         R3CLI_DOTNET=options.dotnet,
         R3CLI_BRIDGE=str(bundle / "bin" / "R3Cli.Bridge.dll"),
     )
-    for key in ("R3CLI_CONFIG", "PYTHONPATH", "PYTHONHOME"):
-        env.pop(key, None)
+    for setting in ("PYTHONPATH", "PYTHONHOME"):
+        env.pop(setting, None)
+    if not demo:
+        env["NO_COLOR"] = "1"
+        env.pop("R3CLI_CONFIG", None)
     if options.language == "csharp":
-        project = EXAMPLE / "csharp" / "Dropcheck.csproj"
-        artifacts = directory / "dotnet"
-        subprocess.run(
-            [
-                options.dotnet,
-                "build",
-                str(project),
-                "-c",
-                "Release",
-                "--artifacts-path",
-                str(artifacts),
-                "--source",
-                str(bundle / "dotnet"),
-                "--source",
-                str(options.nuget_source.resolve()),
-                "-p:NuGetAudit=false",
-                "--nologo",
-                "-v:q",
-            ],
-            check=True,
-            env=env,
-            timeout=120,
-        )
-        (binary,) = (artifacts / "bin").glob("*/release/Dropcheck.dll")
+        if cache is None:
+            binary = build_csharp(options, bundle, directory, env)
+        else:
+            def prepare(target):
+                binary = build_csharp(options, bundle, directory, env)
+                shutil.copytree(binary.parent, target)
+
+            binary = cache.prepare(f"csharp-{key}", "C# Dropcheck", prepare) / "Dropcheck.dll"
         return [options.dotnet, str(binary)], env
     if options.language == "python":
-        packages = directory / "python site"
-        (wheel,) = (bundle / "python").glob("r3_cli-*.whl")
-        subprocess.run(
-            [
-                sys.executable,
-                "-B",
-                "-m",
-                "pip",
-                "--isolated",
-                "install",
-                "--no-index",
-                "--find-links",
-                str(options.wheelhouse.resolve()),
-                "--target",
-                str(packages),
-                "--disable-pip-version-check",
-                "-q",
-                str(wheel),
-            ],
-            check=True,
-            env=env,
-            timeout=120,
-        )
+        if cache is None:
+            packages = directory / "python site"
+            install_python(bundle, options.wheelhouse, packages, env)
+        else:
+            packages = cache.prepare(
+                f"python-{python_key()}-{key}", "Python Dropcheck",
+                lambda target: install_python(bundle, options.wheelhouse, target, env),
+            )
         env["PYTHONPATH"] = str(packages)
         return [sys.executable, "-B", str(EXAMPLE / "python" / "dropcheck.py")], env
     if options.language == "powershell":
         return [
-            options.pwsh,
-            "-NoLogo",
-            "-NoProfile",
-            "-File",
+            options.pwsh, "-NoLogo", "-NoProfile", "-File",
             str(EXAMPLE / "powershell" / "Dropcheck.ps1"),
         ], env
 
     apphost = "nu_plugin_r3cli.exe" if os.name == "nt" else "nu_plugin_r3cli"
     env["NU_LIB_DIRS"] = str(bundle / "nushell" / "r3cli")
     return [
-        options.nu,
-        "--no-config-file",
-        "--plugins",
-        str(bundle / "bin" / apphost),
-        str(EXAMPLE / "nushell" / "dropcheck.nu"),
+        options.nu, "--no-config-file", "--plugin-config", str(directory / "plugins.msgpackz"),
+        "--plugins", str(bundle / "bin" / apphost), str(EXAMPLE / "nushell" / "dropcheck.nu"),
     ], env
 
 
@@ -136,14 +138,15 @@ def filesystem_snapshot(delivery):
 
 
 class Acceptance(unittest.TestCase):
-    def invoke(self, *arguments, status=0):
+    def invoke(self, *arguments, status=0, config=None):
+        env = self.env if config is None else dict(self.env, R3CLI_CONFIG=str(config))
         result = subprocess.run(
             [*self.command, *map(str, arguments)],
             capture_output=True,
             encoding="utf-8",
             timeout=TIMEOUT,
             cwd=self.scratch,
-            env=self.env,
+            env=env,
         )
         self.assertEqual(
             status, result.returncode, f"{arguments}\n{result.stdout}\n{result.stderr}"
@@ -257,6 +260,75 @@ class Acceptance(unittest.TestCase):
         for text in ("Field report", "report.txt", "overview.txt", "2 KiB"):
             self.assertIn(text, result.stderr)
         self.assertNotIn("\x1b", result.stderr)
+        if self.language == "csharp":
+            self.assertIn("caf\u00e9 notes.txt", result.stderr)
+
+    def require_configuration_api(self):
+        if self.language not in {"csharp", "python"}:
+            self.skipTest("This adapter does not provide the configuration convenience API")
+
+    def test_environment_configuration_uses_defaults_when_blank(self):
+        self.require_configuration_api()
+        manifest = self.fixtures / "valid" / "manifest.json"
+        baseline = self.invoke("inspect", manifest)
+        self.assertIn("Field report", baseline.stderr)
+        self.assertEqual("", baseline.stdout)
+
+        for configuration in ("", " \t "):
+            with self.subTest(configuration=configuration):
+                result = self.invoke("inspect", manifest, config=configuration)
+                self.assertEqual("", result.stdout)
+                self.assertEqual(baseline.stderr, result.stderr)
+
+    def test_environment_configuration_loads_absolute_and_relative_paths(self):
+        self.require_configuration_api()
+        manifest = self.fixtures / "valid" / "manifest.json"
+        directory = self.scratch / "configuration files"
+        directory.mkdir()
+        configuration = directory / "no outer spacing.toml"
+        configuration.write_text(
+            "[output]\nmultiline-spacing = false\n", encoding="utf-8"
+        )
+
+        baseline = self.invoke("inspect", manifest)
+        self.assertTrue(baseline.stderr.startswith("\n"))
+        for path in (configuration, configuration.relative_to(self.scratch)):
+            with self.subTest(path=path):
+                result = self.invoke("inspect", manifest, config=path)
+                self.assertEqual("", result.stdout)
+                self.assertIn("Field report", result.stderr)
+                self.assertFalse(result.stderr.startswith("\n"))
+
+    def test_environment_configuration_reports_invalid_or_unreadable_files(self):
+        self.require_configuration_api()
+        manifest = self.fixtures / "valid" / "manifest.json"
+        invalid = self.scratch / "invalid-config.toml"
+        invalid.write_text('[output]\ncolour = "unknown"\n', encoding="utf-8")
+        missing = self.scratch / "missing-config.toml"
+
+        for configuration in (invalid, missing):
+            with self.subTest(configuration=configuration):
+                result = self.invoke(
+                    "inspect", manifest, config=configuration, status=2
+                )
+                self.assertEqual("", result.stdout)
+                self.assertIn("Dropcheck.InvalidArguments", result.stderr)
+                self.assertIn(configuration.name, result.stderr)
+                self.assertNotIn("Field report", result.stderr)
+
+    def test_environment_configuration_does_not_affect_machine_output(self):
+        self.require_configuration_api()
+        manifest = self.fixtures / "valid" / "manifest.json"
+        invalid = self.scratch / "unused-config.toml"
+        invalid.write_text('[output]\ncolour = "unknown"\n', encoding="utf-8")
+
+        for output_format in ("data", "presentation"):
+            with self.subTest(output_format=output_format):
+                arguments = ("inspect", manifest, "--format", output_format)
+                baseline = self.invoke(*arguments)
+                result = self.invoke(*arguments, config=invalid)
+                self.assertEqual("", result.stderr)
+                self.assertEqual(baseline.stdout, result.stdout)
 
     def test_live_and_compact_verification_complete_when_redirected(self):
         for options in ((), ("--compact",)):
@@ -281,6 +353,11 @@ class Acceptance(unittest.TestCase):
         result = self.invoke("inspect", title_manifest, "--format", "data", status=2)
         self.assertEqual("", result.stdout)
         self.assertIn("Dropcheck.InvalidManifest", result.stderr)
+        if self.language in {"csharp", "python"}:
+            failed_read = self.invoke("verify", title_manifest, status=2)
+            self.assertEqual("", failed_read.stdout)
+            self.assertRegex(failed_read.stderr, r"[×x] Read manifest")
+            self.assertIn("Dropcheck.InvalidManifest", failed_read.stderr)
         cases = [
             (
                 ("inspect", self.fixtures / "invalid.json", "--format", "data"),
@@ -374,6 +451,58 @@ class Acceptance(unittest.TestCase):
             ],
         )
 
+    def test_short_terminal_leaves_one_final_summary(self):
+        if not self.terminal or self.language not in {"csharp", "python"}:
+            self.skipTest("Requires the native renderer and Windows ConPTY")
+        from pyte import HistoryScreen, Stream
+        from winpty import Backend, PtyProcess
+
+        delivery = self.scratch / "short terminal with one failed file"
+        shutil.copytree(self.fixtures / "paced", delivery)
+        (delivery / "images" / "image 04.bin").unlink()
+        configuration = self.scratch / "short-terminal.toml"
+        configuration.write_text('[output]\ncharacters = "unicode"\n', encoding="utf-8")
+        env = dict(self.env, R3CLI_CONFIG=str(configuration), TERM="xterm-256color",
+                   TERM_PROGRAM="vscode", COLORTERM="truecolor")
+        env.pop("NO_COLOR", None)
+        env.pop("CI", None)
+
+        success = (self.fixtures / "paced", 0, "\u2713")
+        failure = (delivery, 1, "\u00d7")
+        cases = ((10, *success), (10, *failure), (6, *success), (6, *failure))
+        for height, sample, status, marker in cases:
+            with self.subTest(height=height, exit_code=status):
+                width = 106
+                screen = HistoryScreen(width, height, history=512)
+                stream = Stream(screen)
+                terminal = PtyProcess.spawn(
+                    [*self.command, "verify", str(sample / "manifest.json"), "--pace-ms", "120"],
+                    cwd=str(self.scratch), env=env, dimensions=(height, width), backend=Backend.ConPTY,
+                )
+                try:
+                    terminal.fileobj.settimeout(TIMEOUT)
+                    while True:
+                        try:
+                            stream.feed(terminal.read(8192))
+                        except EOFError:
+                            break
+                    self.assertEqual(status, terminal.exitstatus)
+                finally:
+                    terminal.close(force=True)
+
+                rows = ["".join(line[column].data for column in range(width)) for line in screen.history.top]
+                rows.extend(screen.display)
+                lines = [row.strip() for row in rows]
+                transcript = "\n".join(line for line in lines if line)
+                self.assertEqual(1, lines.count("Verification"), transcript)
+                self.assertEqual(1, lines.count("\u2713 Read manifest"), transcript)
+                self.assertEqual(1, lines.count("\u2713 Summarize"), transcript)
+                check_lines = [line for line in lines if "Check files" in line]
+                self.assertEqual(1, len(check_lines), transcript)
+                self.assertTrue(check_lines[0].startswith(f"{marker} Check files 10/10 files"), transcript)
+                self.assertNotRegex(transcript, r"[\u2801-\u28ff\u25cb]\s+(?:Read manifest|Check files|Summarize|Verify delivery)")
+                self.assertIn("image 09.bin", transcript)
+
     def test_interactive_verification(self):
         if not self.terminal:
             self.skipTest(
@@ -382,11 +511,16 @@ class Acceptance(unittest.TestCase):
         from winpty import Backend, PtyProcess
 
         configuration = self.scratch / "terminal.toml"
-        configuration.write_text(
-            '[output]\ncolour = "never"\nmotion = "always"\ncharacters = "unicode"\n',
-            encoding="utf-8",
-        )
+        native_console = self.language in {"csharp", "python"}
+        settings = '[output]\ncharacters = "unicode"\n'
+        if not native_console:
+            settings += 'colour = "never"\nmotion = "always"\n'
+        configuration.write_text(settings, encoding="utf-8")
         env = dict(self.env, R3CLI_CONFIG=str(configuration))
+        if native_console:
+            env.pop("NO_COLOR", None)
+            env.pop("CI", None)
+            env.update(TERM="xterm-256color", TERM_PROGRAM="vscode", COLORTERM="truecolor")
         argv = [
             *self.command,
             "verify",
@@ -394,11 +528,80 @@ class Acceptance(unittest.TestCase):
             "--pace-ms",
             "165",
         ]
+        observations = self.scratch / "terminal progress.json"
+        if native_console:
+            # Exercise an already-scrolled terminal, with Windows VT initially disabled.
+            driver = """
+import ctypes
+from ctypes import wintypes
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+class Coord(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_short), ("y", ctypes.c_short)]
+
+console = ctypes.WinDLL("kernel32", use_last_error=True)
+console.GetStdHandle.restype = wintypes.HANDLE
+console.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+console.SetConsoleMode.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+console.ReadConsoleOutputCharacterW.argtypes = [
+    wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, Coord, ctypes.POINTER(wintypes.DWORD),
+]
+output = console.GetStdHandle(-12)
+mode = wintypes.DWORD()
+if not console.GetConsoleMode(output, ctypes.byref(mode)):
+    raise ctypes.WinError(ctypes.get_last_error())
+initial_mode = mode.value & ~0x000C
+if not console.SetConsoleMode(output, initial_mode):
+    raise ctypes.WinError(ctypes.get_last_error())
+if not console.SetConsoleOutputCP(437):
+    raise ctypes.WinError(ctypes.get_last_error())
+
+width, height = 54, 22
+for row in range(height + 3):
+    print(f"Previous terminal output {row}", flush=True)
+
+observations = []
+read_completed = False
+live_metrics = False
+with subprocess.Popen(sys.argv[2:]) as child:
+    while child.poll() is None:
+        buffer = ctypes.create_unicode_buffer(width * height)
+        count = wintypes.DWORD()
+        if not console.ReadConsoleOutputCharacterW(
+            output, buffer, len(buffer), Coord(0, 0), ctypes.byref(count)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        screen = buffer[:count.value]
+        observations.append([screen.count("Verify delivery"), screen.count("Current file")])
+        if "Verify delivery" in screen:
+            live_metrics |= all(label in screen for label in ("Completion", "Elapsed", "Read rate"))
+            read_completed |= ("\u2713 Read manifest" in screen
+                               and not any(chr(frame) + " Read manifest" in screen
+                                           for frame in range(0x2801, 0x2900)))
+        time.sleep(0.045)
+
+Path(sys.argv[1]).write_text(json.dumps({
+    "counts": observations,
+    "readCompleted": read_completed,
+    "liveMetrics": live_metrics,
+}), encoding="utf-8")
+if not console.GetConsoleMode(output, ctypes.byref(mode)) or mode.value != initial_mode:
+    raise RuntimeError("The application changed the console output mode.")
+if console.GetConsoleOutputCP() != 437:
+    raise RuntimeError("The application changed the console output code page.")
+raise SystemExit(child.returncode)
+"""
+            argv = [sys.executable, "-B", "-c", driver, str(observations), *argv]
+
         terminal = PtyProcess.spawn(
             argv,
             cwd=str(self.scratch),
             env=env,
-            dimensions=(32, 54),
+            dimensions=(22 if native_console else 32, 54),
             backend=Backend.ConPTY,
         )
         try:
@@ -409,10 +612,25 @@ class Acceptance(unittest.TestCase):
                     chunks.append(terminal.read(8192))
                 except EOFError:
                     break
-            self.assertEqual(0, terminal.exitstatus)
+            self.assertEqual(0, terminal.exitstatus, "".join(chunks)[-4000:])
         finally:
             terminal.close(force=True)
         output = "".join(chunks)
+        if native_console:
+            with self.subTest("automatic colour"):
+                colours = set(re.findall(r"\x1b\[([0-9;:]+)m", output))
+                self.assertTrue(
+                    any(re.search(r"(?:^|;)(?:3[0-8]|9[0-7])(?:[;:]|$)", style) for style in colours),
+                    f"Expected a terminal foreground colour, got SGR styles {sorted(colours)}",
+                )
+            with self.subTest("in-place progress"):
+                result = json.loads(observations.read_text(encoding="utf-8"))
+                self.assertTrue(result["readCompleted"], "The manifest spinner must be replaced with a tick.")
+                self.assertTrue(result["liveMetrics"], "Progress metrics should be visible during verification.")
+                counts = result["counts"]
+                observed = sorted({tuple(count) for count in counts})
+                self.assertGreaterEqual(counts.count([1, 1]), 3, observed)
+                self.assertFalse(any(progress > 1 or current > 1 for progress, current in counts), observed)
         frames = set(re.findall(r"[\u2801-\u28ff]", output))
         self.assertGreaterEqual(
             len(frames), 2, "The default timed spinner did not visibly change"
@@ -420,41 +638,90 @@ class Acceptance(unittest.TestCase):
         visible = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output)
         for text in ("Check files", "Summarize", "image 09.bin"):
             self.assertIn(text, visible)
+        if native_console:
+            self.assertRegex(visible, "\u2713" r" Check files\s+10/10 files")
+            self.assertIn("\u2713 Summarize", visible)
+
+
+def run_language(options, *, cache=None, key=None):
+    if options.language == "powershell" or (os.name == "nt" and not options.demo):
+        options.pwsh = resolve_executable(options.pwsh, "PowerShell")
+    if options.language == "nushell":
+        options.nu = resolve_executable(options.nu, "Nushell")
+    print(f"\n=== Dropcheck: {options.language} ===", flush=True)
+    with TemporaryDirectory(prefix="Dropcheck acceptance ") as temporary:
+        root = Path(temporary)
+        fixtures = root / "example deliveries"
+        manifest, _, _ = make_fixtures(fixtures)
+        command, env = bootstrap(options, root, cache=cache, key=key, demo=options.demo)
+        if options.demo:
+            sample = fixtures / "paced" / "manifest.json"
+            result = subprocess.run([*command, "verify", str(sample), "--pace-ms", "250"], env=env)
+            return result.returncode if result.returncode >= 0 else 128 - result.returncode
+
+        Acceptance.terminal = options.terminal
+        Acceptance.language = options.language
+        Acceptance.pwsh = options.pwsh
+        Acceptance.scratch = root
+        Acceptance.fixtures = fixtures
+        Acceptance.manifest = manifest
+        Acceptance.data_validator = load_validator("structured-result-v1.schema.json")
+        Acceptance.presentation_validator = load_validator("presentation-component-v1.schema.json")
+        Acceptance.command, Acceptance.env = command, env
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(Acceptance)
+        return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
+
+
+def resolve_executable(command, label):
+    executable = shutil.which(command)
+    if executable is None:
+        raise ValueError(f"{label} executable {command!r} was not found. Use PATH or the corresponding option.")
+    return str(Path(executable).resolve())
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bundle", type=Path, required=True)
-    parser.add_argument("--language", choices=LANGUAGES, required=True)
+    parser.add_argument("--language", choices=(*LANGUAGES, "all"), required=True)
+    parser.add_argument("--demo", action="store_true", help="Run a paced verification instead of the tests")
+    parser.add_argument("--bundle", type=Path, help="Reuse a staged bundle instead of building one")
     parser.add_argument("--dotnet", default="dotnet")
     parser.add_argument("--nu", default="nu")
     parser.add_argument("--pwsh", default="pwsh")
-    parser.add_argument("--nuget-source", type=Path)
-    parser.add_argument("--wheelhouse", type=Path)
-    parser.add_argument(
-        "--terminal", action="store_true", help="Run the Windows ConPTY smoke test"
-    )
+    parser.add_argument("--nuget-source", type=Path, help="Use a local C# dependency feed instead of NuGet.org")
+    parser.add_argument("--wheelhouse", type=Path, help="Use local Python runtime wheels instead of downloading them")
+    parser.add_argument("--terminal", action="store_true", help="Add the Windows ConPTY test")
     arguments = parser.parse_args()
-    if arguments.language == "csharp" and arguments.nuget_source is None:
-        parser.error("--nuget-source is required for C#")
-    if arguments.language == "python" and arguments.wheelhouse is None:
-        parser.error("--wheelhouse is required for Python")
-    Acceptance.terminal = arguments.terminal
-    Acceptance.pwsh = arguments.pwsh
-    with TemporaryDirectory(prefix="Dropcheck acceptance ") as temporary:
-        root = Path(temporary)
-        Acceptance.scratch = root
-        Acceptance.fixtures = root / "example deliveries"
-        Acceptance.manifest, _, _ = make_fixtures(Acceptance.fixtures)
-        Acceptance.data_validator = load_validator("structured-result-v1.schema.json")
-        Acceptance.presentation_validator = load_validator(
-            "presentation-component-v1.schema.json"
-        )
-        Acceptance.command, Acceptance.env = bootstrap(arguments, root)
-        suite = unittest.defaultTestLoader.loadTestsFromTestCase(Acceptance)
-        return (
-            0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
-        )
+    if arguments.terminal and (arguments.demo or os.name != "nt"):
+        parser.error("--terminal requires a Windows acceptance run")
+    languages = LANGUAGES if arguments.language == "all" else (arguments.language,)
+    try:
+        arguments.dotnet = resolve_executable(arguments.dotnet, ".NET")
+        cache = ArtifactCache()
+        key = None
+        if arguments.bundle is None:
+            arguments.bundle, key = cache.bundle(arguments.dotnet)
+        else:
+            arguments.bundle = arguments.bundle.resolve(strict=True)
+        if not arguments.demo:
+            cache.test_dependencies(arguments.terminal)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"Dropcheck setup: {error}", file=sys.stderr)
+        return 2
+
+    status = 0
+    for language in languages:
+        options = argparse.Namespace(**vars(arguments))
+        options.language = language
+        reusable = key is not None and options.nuget_source is None and options.wheelhouse is None
+        try:
+            if language == "python" and options.wheelhouse is None:
+                options.wheelhouse = cache.wheelhouse(options.bundle)
+            result = run_language(options, cache=cache if reusable else None, key=key)
+        except (OSError, ValueError, RuntimeError, ImportError, subprocess.SubprocessError) as error:
+            print(f"Dropcheck ({language}): {error}", file=sys.stderr)
+            result = 2
+        status = max(status, result)
+    return status
 
 
 if __name__ == "__main__":
