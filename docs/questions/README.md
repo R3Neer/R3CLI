@@ -10,7 +10,6 @@ Each document identifies one active design decision. Questions do not define the
 
 | Question | Boundary |
 |---|---|
-| [[docs/questions/inline-composition]] | Reusable inline groups and composition |
 | [[docs/questions/native-aot-or-jit]] | Backend execution and distribution mode |
 | [[docs/questions/adapter-derivation]] | Native-language reusable contract specializations |
 | [[docs/questions/cli-value-types]] | Typed argument/option definitions and conversion |

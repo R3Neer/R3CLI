@@ -148,7 +148,8 @@ internal sealed partial class PresentationRenderer
     {
         "tab-leader" => new([], SecondaryStyle, cell),
         "spinner" => SpinnerCell(cell, width),
-        var kind when IsHelpSyntax(kind) => SyntaxCell(cell, width),
+        "inline" => ComposedCell(available => ComposeInlineGlyphs(Records(cell, "items"), available), width),
+        var kind when IsHelpSyntax(kind) => ComposedCell(available => SyntaxGlyphs(cell, available, 0), width),
         "text" or "subtext" or "colored-text" or "command" => new(DisplayText(cell).Split('\n'), InlineStyle(cell)),
         _ => throw new ArgumentException("Expected static inline table cell content.")
     };
@@ -159,26 +160,26 @@ internal sealed partial class PresentationRenderer
         return new DisplayCell([glyph.Text], glyph.Style);
     }
 
-    private DisplayCell SyntaxCell(PortableValue.Record cell, int width)
+    private static DisplayCell ComposedCell(Func<int, List<StaticLineLayout.Glyph>> compose, int width)
     {
-        int natural = SplitLogical(SyntaxGlyphs(cell, width, 0)).Max(line => line.Sum(glyph => glyph.Cells));
-        return new DisplayCell([], Style.Plain, SyntaxWidth: natural,
-            Syntax: available => SplitLogical(SyntaxGlyphs(cell, available, 0)));
+        int natural = SplitLogical(compose(width)).Max(line => line.Sum(glyph => glyph.Cells));
+        return new DisplayCell([], Style.Plain, ComposedWidth: natural,
+            Compose: available => SplitLogical(compose(available)));
     }
 
-    private readonly record struct DisplayCell(string[] Lines, Style Style, PortableValue.Record? Leader = null, int? SyntaxWidth = null,
-        Func<int, IEnumerable<List<StaticLineLayout.Glyph>>>? Syntax = null)
+    private readonly record struct DisplayCell(string[] Lines, Style Style, PortableValue.Record? Leader = null, int? ComposedWidth = null,
+        Func<int, IEnumerable<List<StaticLineLayout.Glyph>>>? Compose = null)
     {
-        /// <summary>Gets the unwrapped cell width from its syntax, fill pattern or widest text line.</summary>
-        internal int NaturalWidth => SyntaxWidth ?? (Leader is null ? Lines.Max(Width)
+        /// <summary>Gets the unwrapped cell width from its glyphs, fill pattern or widest text line.</summary>
+        internal int NaturalWidth => ComposedWidth ?? (Leader is null ? Lines.Max(Width)
             : (int)Math.Max(1, ((PortableValue.Integer)Leader.Fields["width"]).Value));
 
         /// <summary>Projects cell content into logical glyph lines for the available width.</summary>
         internal IEnumerable<List<StaticLineLayout.Glyph>> LogicalLines(int width, Func<PortableValue.Record, int, int, IEnumerable<StaticLineLayout.Glyph>> leaderGlyphs)
         {
-            if (Syntax is not null)
+            if (Compose is not null)
             {
-                foreach (var logical in Syntax(width))
+                foreach (var logical in Compose(width))
                     yield return logical;
                 yield break;
             }
@@ -231,7 +232,7 @@ internal sealed partial class PresentationRenderer
 
     private int FirstDrawableWidth(PortableValue.Record line, int width)
     {
-        foreach (var item in Records(line, "items"))
+        foreach (var item in FlattenInline(Records(line, "items")))
         {
             string kind = StringField(item, "kind");
             if (kind == "tab-leader")

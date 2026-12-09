@@ -78,7 +78,7 @@ internal sealed partial class PresentationRenderer
             "stages-display" => StagesRows(component, width, depth),
             "table" => TableLines(component, width),
             "tree" => TreeLines(component, width),
-            "line" => LineRows(component, width),
+            "line" or "inline" => LineRows(component, width),
             "tab-leader" => StaticLineLayout.Wrap(
                 LeaderGlyphs(component, 0, width).ToList(), "left", availableWidth: width),
             "blank-line" => (IEnumerable<Segment[]>)[[]],

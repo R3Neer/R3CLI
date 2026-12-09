@@ -42,8 +42,11 @@ classDiagram
     InlineInput ..> String : text case
     ComponentInput ..> IComponent : component case
     ComponentInput ..> String : text case
+    Inline ..> InlineInput : construction
     Line ..> InlineInput : construction
     View ..> ComponentInput : construction
+    IInlineContent <|.. Inline
+    Inline o-- IInlineContent
     IComponent <|.. Line
     Line o-- IInlineContent
     IComponent <|.. BlankLine

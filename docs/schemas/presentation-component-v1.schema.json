@@ -55,6 +55,9 @@
           "$ref": "#/$defs/line"
         },
         {
+          "$ref": "#/$defs/inline"
+        },
+        {
           "$ref": "#/$defs/literal-block"
         },
         {
@@ -130,6 +133,9 @@
     },
     "inline-content": {
       "oneOf": [
+        {
+          "$ref": "#/$defs/inline"
+        },
         {
           "$ref": "#/$defs/text"
         },
@@ -753,7 +759,20 @@
           "pattern": "\\S"
         },
         "recovery": {
-          "$ref": "#/$defs/inline-content"
+          "oneOf": [
+            {
+              "$ref": "#/$defs/text"
+            },
+            {
+              "$ref": "#/$defs/subtext"
+            },
+            {
+              "$ref": "#/$defs/colored-text"
+            },
+            {
+              "$ref": "#/$defs/command"
+            }
+          ]
         }
       },
       "required": [
@@ -978,6 +997,25 @@
             "$ref": "#/$defs/inline-content"
           },
           "minItems": 2
+        }
+      },
+      "required": [
+        "kind",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "inline": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "inline"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline-content"
+          }
         }
       },
       "required": [

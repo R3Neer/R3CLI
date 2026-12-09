@@ -2,17 +2,15 @@
 type: presentation-component
 ---
 
-# Line
+# Line and Inline
 
-An ordered inline composition represented as one block. A logical line may wrap or contain permitted text line breaks.
+`Line` lays out inline pieces as a block. `Inline` groups reusable pieces for an inline position, such as a table cell or an item in a line. A logical line may wrap or contain permitted text line breaks.
 
 ## Usage
 
 ```csharp
-new Line(
-    "Project: ",
-    new Command("demo"),
-    new Subtext("  selected")).Show();
+var subject = new Inline(new Command("demo"), new Subtext("  selected"));
+new Line("Project: ", subject).Show();
 ```
 
 Constructing the description does not print. `Show` is the explicit output boundary; see [[docs/presentation/output/README|Output]].
@@ -22,6 +20,14 @@ Constructing the description does not print. `Show` is the explicit output bound
 These are API extracts, not implementation bodies or a compiling source file.
 
 ```csharp
+public sealed class Inline : IInlineContent
+{
+    public Inline(params IEnumerable<InlineInput> items);
+    public Inline(IEnumerable<IInlineContent> items);
+    public IReadOnlyList<IInlineContent> Items { get; }
+    public ComponentDescription ToDescription();
+}
+
 public sealed class Line : IComponent
 {
     public Line(params IEnumerable<InlineInput> items);
@@ -35,11 +41,20 @@ Language adapters are documented for [[docs/integration/adapters/python/componen
 
 ## Composition
 
-Items normalize from string or IInlineContent and are stored as IInlineContent. Text, Subtext, Command, Spinner, TabLeader and supported inline syntax pieces qualify. Line itself is not IInlineContent. BlankLine, Title, Section and standard messages cannot be inserted.
+Both constructors capture strings and `IInlineContent` in order. Eligible pieces include `Text`, `Subtext`, `Command`, `Spinner`, `TabLeader`, usage syntax and other `Inline` groups. Supply an `Inline` wherever the contract accepts general inline content. Symbol messages require `IMessageBody` and diagnostic recovery requires single-line text.
+
+```mermaid
+classDiagram
+    IComponent <|.. Line
+    IComponent <|-- IInlineContent
+    IInlineContent <|.. Inline
+    Line o-- IInlineContent : items
+    Inline o-- IInlineContent : items
+```
 
 ## Behavior and validation
 
-Normalize input strings to Text; reject null/default inputs. Existing component sequences use the collection overload without element wrapping. Empty calls select the variadic overload; use a typed collection for explicit empty sequences. Snapshot the ordered input sequence. Null arrays/items are invalid. Preserve item order and do not insert implicit spaces between pieces. An empty sequence has no visible inline content.
+Normalize input strings to Text; reject null/default inputs. Existing component sequences use the collection overload without element wrapping. Empty calls select the variadic overload; use a typed collection for explicit empty sequences. Snapshot the ordered input sequence. Null arrays/items are invalid. Preserve item order and do not insert implicit spaces between pieces. An empty sequence has no visible inline content. A mounted group's bindings belong to the enclosing view. Exporting the group captures the current values as a snapshot.
 
 ## Presentation
 
@@ -51,7 +66,7 @@ This component owns no colour token; its children retain theirs.
 
 ### Layout
 
-No lower margin. Inline pieces share a block and flow in order; do not force one physical terminal row. `With(Alignment.Center)` returns a description of the same type with a local alignment override and shares the captured content. It accepts Left, Center, Right and Justify. Auto and undefined values are invalid. The override applies when the description governs its own block. The containing flow governs alignment for embedded text. See [[docs/presentation/text-and-layout|Text and layout]].
+Both components have zero lower margin. An `Inline` group shares the surrounding flow across nested group boundaries. It adds zero spacing of its own. Wrapping and width-dependent pieces such as `TabLeader` see the prefix of the surrounding logical line or cell. A group has no alignment override or keep-together policy. `With(Alignment.Center)` returns a description of the same type with a local alignment override and shares the captured content. It accepts Left, Center, Right and Justify. Auto and undefined values are invalid. The override applies when the description governs its own block. The containing flow governs alignment for embedded text. See [[docs/presentation/text-and-layout|Text and layout]].
 
 Shared wrapping, Unicode and control handling are defined in [[docs/presentation/text-and-layout|Text and layout]]. Automatic margins collapse by maximum; explicit [[docs/presentation/components/blank-line|BlankLine]] remains additional content.
 
@@ -64,17 +79,15 @@ Shared wrapping, Unicode and control handling are defined in [[docs/presentation
 ### Preview source
 
 ```csharp
-new Line(
-    "Project: ",
-    new Command("demo"),
-    new Subtext("  selected")).Show();
+var subject = new Inline(new Command("demo"), new Subtext("  selected"));
+new Line("Project: ", subject).Show();
 ```
 
 ## JSON representation
 
-Schema definitions for [`line`](../../schemas/presentation-component-v1.schema.json#/$defs/line).
+Schema definitions for [`line`](../../schemas/presentation-component-v1.schema.json#/$defs/line) and [`inline`](../../schemas/presentation-component-v1.schema.json#/$defs/inline).
 
-The `line` kind carries the ordered `items` array of inline descriptions and an optional local `alignment` override. String items normalize to `text`. Wrapping happens during layout.
+The `line` kind carries the ordered `items` array of inline descriptions and an optional local `alignment` override. String items normalize to `text`. The `inline` kind carries its own ordered `items` array. The wire description preserves group boundaries. Wrapping happens during layout.
 
 ```csharp
 string json = new Line("Project: ", new Command("demo"))
@@ -102,6 +115,25 @@ string json = new Line("Project: ", new Command("demo"))
 }
 ```
 
+An inline group can also be exported on its own.
+
+```csharp
+string json = new Inline("demo.jar ", new Subtext("(from cache)")).ToJson();
+```
+
+```json
+{
+  "version": 1,
+  "component": {
+    "kind": "inline",
+    "items": [
+      { "kind": "text", "text": "demo.jar " },
+      { "kind": "subtext", "text": "(from cache)" }
+    ]
+  }
+}
+```
+
 ## Additional examples
 
 ```csharp
@@ -110,6 +142,8 @@ IEnumerable<IInlineContent> pieces =
 var fromSequence = new Line(pieces);
 var mixed = new Line("Project: ", new Command("demo"));
 var centered = mixed.With(Alignment.Center);
+var cell = new Inline("demo.jar ", new Subtext("(from cache)"));
+var table = new Table(new[] { "File" }, new Row(cell));
 // Invalid: BlankLine is block-only.
 // new Line(new BlankLine());
 ```

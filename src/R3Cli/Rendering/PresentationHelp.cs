@@ -51,6 +51,8 @@ internal sealed partial class PresentationRenderer
                 return AtomicAffix("[", SyntaxGlyphs(SyntaxItem(expression), width, prefix + 1), "]", width, SecondaryStyle);
             case "repeated":
                 return AtomicAffix("", SyntaxGlyphs(SyntaxItem(expression), width, prefix), "...", width, SecondaryStyle);
+            case "inline":
+                return ComposeInlineGlyphs(Records(expression, "items"), width, prefix);
             case "syntax-sequence":
             case "alternatives":
                 var glyphs = new List<StaticLineLayout.Glyph>();

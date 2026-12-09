@@ -5,6 +5,26 @@ using R3Cli.Sessions;
 
 namespace R3Cli;
 
+/// <summary>Groups reusable inline content in its surrounding flow.</summary>
+public sealed class Inline : IInlineContent
+{
+    private readonly ImmutableArray<IInlineContent> _items;
+
+    /// <summary>Captures inline items and strings in source order.</summary>
+    /// <param name="items">The items to capture.</param>
+    public Inline(params IEnumerable<InlineInput> items) => _items = ContentCapture.Inline(items);
+
+    /// <summary>Captures a sequence of inline items in source order.</summary>
+    /// <param name="items">The items to capture.</param>
+    public Inline(IEnumerable<IInlineContent> items) => _items = ContentCapture.Inline(items);
+
+    /// <summary>Gets the items in presentation order.</summary>
+    public IReadOnlyList<IInlineContent> Items => _items;
+
+    /// <inheritdoc />
+    public ComponentDescription ToDescription() => Description.Create("inline", ("items", ContentCapture.Describe(_items)));
+}
+
 /// <summary>Composes inline pieces into a single logical line that can wrap at render time.</summary>
 public sealed class Line : IComponent
 {

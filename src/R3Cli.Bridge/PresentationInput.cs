@@ -115,6 +115,7 @@ internal static partial class PresentationInput
                 break;
             case "view":
             case "line":
+            case "inline":
                 string childProperty = kind == "view" ? "children" : "items";
                 CheckFields(component, ["kind", childProperty], kind == "line" ? ["alignment"] : []);
                 if (kind == "line")
@@ -219,7 +220,7 @@ internal static partial class PresentationInput
     private static bool Allows(Placement placement, string kind) => placement switch
     {
         Placement.Body => kind is "text" or "subtext" or "colored-text",
-        Placement.Inline or Placement.Cell => kind is "text" or "subtext" or "colored-text" or "command" or "tab-leader" or "spinner"
+        Placement.Inline or Placement.Cell => kind is "text" or "subtext" or "colored-text" or "command" or "tab-leader" or "spinner" or "inline"
             || IsHelpSyntax(kind),
         Placement.Leader => kind == "tab-leader",
         Placement.Spinner => kind == "spinner",
@@ -232,7 +233,7 @@ internal static partial class PresentationInput
             or "info" or "activity" or "failure" or "colored-text" or "command"
             or "title" or "section" or "banner" or "literal-block" or "diagnostic"
             or "spinner" or "activity-display" or "progress-bar" or "progress-display" or "stages-display"
-            or "table" or "tree" or "view" or "line" or "blank-line" or "field" or "separator" or "tab-leader" or "help" or "help-section"
+            or "table" or "tree" or "view" or "line" or "inline" or "blank-line" or "field" or "separator" or "tab-leader" or "help" or "help-section"
             || IsHelpSyntax(kind),
         _ => false
     };

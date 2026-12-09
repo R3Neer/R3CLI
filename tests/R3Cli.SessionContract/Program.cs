@@ -23,6 +23,8 @@ using static ContractCases;
     ("Bindings can be reused across sessions", ReusingBindingAcrossSessionsPreservesIndependentLifetimes),
     ("Removal, replacement and disposal detach bindings", RemovalAndReplacementDetachBoundContent),
     ("Bound table cells capture and refresh the current state", BoundTableCellsUseCurrentStateWithoutRepeatingColumnPresentation),
+    ("Inline groups share the surrounding flow", InlineGroupsShareTheSurroundingFlow),
+    ("Bound inline cells follow the view lifetime", BoundInlineCellsFollowTheirViewLifetime),
     ("Help configures and selects sections without changing the source", HelpConfigureAndSelectionPreservePageContracts),
     ("Canonical API keeps composition open and hides transport", CanonicalSurfaceKeepsCompositionOpen),
     ("Structured primitive and tagged values round-trip exactly", StructuredPlainTaggedValuesRoundTripExactly),

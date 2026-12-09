@@ -23,7 +23,7 @@ The complete type map is [[docs/class-diagram]]. Component contracts are under [
 
 - Construction is side-effect free with respect to output. Show is explicit.
 - Original values are independent of labels and formatted cells. A numeric size remains numeric even when presented as a compact string.
-- Inline eligibility is explicit. BlankLine, Title, Section, Table, Tree and View are blocks; BlankLine cannot be passed to Line.
+- `Inline` groups pieces for reuse in a line or cell. Inline eligibility is explicit. BlankLine, Title, Section, Table, Tree and View are blocks; BlankLine cannot be passed to Line.
 - Composition does not recolour children. Eight standard tokens have fixed meanings; custom names resolve against the direct TOML dictionary.
 - An ordinary description can be reused; explicit View identity belongs to a mounted region and has a single placement lifetime.
 - Human rendering does not become native Nushell/PowerShell data by detecting the shell. Adapters preserve supported values separately.
@@ -103,7 +103,7 @@ static ViewHandle ShowPresentation(out ViewHandle metadata)
             ColoredText.FromToken("Token highlight", "accent.foreground"),
             new Title("Project report"),
             new Command("modpack project use demo"),
-            new Line("Project: ", new Subtext("demo selected")),
+            new Line(new Inline("Project: ", new Subtext("demo selected"))),
             new BlankLine(),
             new Separator(new Symbol("=-"))),
         new Section("Messages",

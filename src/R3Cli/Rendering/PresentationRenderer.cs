@@ -122,12 +122,18 @@ internal sealed partial class PresentationRenderer(
 
     private IEnumerable<Segment[]> LineRows(PortableValue.Record block, int width)
     {
+        string alignment = OptionalString(block, "alignment") ?? configuration.TextAlignment;
+        var glyphs = ComposeInlineGlyphs(Records(block, "items"), width);
+        return glyphs.Count == 0 ? [] : SplitLogical(glyphs)
+            .SelectMany(line => StaticLineLayout.Wrap(line, alignment, availableWidth: width));
+    }
+
+    private List<StaticLineLayout.Glyph> ComposeInlineGlyphs(
+        IEnumerable<PortableValue.Record> items, int width, int prefix = 0)
+    {
         var logical = new List<StaticLineLayout.Glyph>();
         var fragments = new List<Segment>();
-        string alignment = OptionalString(block, "alignment") ?? configuration.TextAlignment;
-        int prefix = 0;
-        bool hadBreak = false;
-        foreach (var item in Records(block, "items"))
+        foreach (var item in FlattenInline(items))
         {
             string kind = StringField(item, "kind");
             switch (kind)
@@ -143,11 +149,8 @@ internal sealed partial class PresentationRenderer(
                         if (index > 0)
                         {
                             FlushFragments();
-                            foreach (var row in StaticLineLayout.Wrap(logical, alignment, availableWidth: width))
-                                yield return row;
-                            logical.Clear();
+                            logical.Add(new StaticLineLayout.Glyph("\n", Style.Plain, 0, false));
                             prefix = 0;
-                            hadBreak = true;
                         }
 
                         if (chunks[index].Length > 0)
@@ -170,19 +173,8 @@ internal sealed partial class PresentationRenderer(
                     FlushFragments();
                     foreach (var glyph in SyntaxGlyphs(item, width, prefix))
                     {
-                        if (glyph.Text == "\n")
-                        {
-                            foreach (var row in StaticLineLayout.Wrap(logical, alignment, availableWidth: width))
-                                yield return row;
-                            logical.Clear();
-                            prefix = 0;
-                            hadBreak = true;
-                        }
-                        else
-                        {
-                            logical.Add(glyph);
-                            prefix += glyph.Cells;
-                        }
+                        logical.Add(glyph);
+                        prefix = glyph.Text == "\n" ? 0 : prefix + glyph.Cells;
                     }
                     break;
                 default:
@@ -191,9 +183,7 @@ internal sealed partial class PresentationRenderer(
         }
 
         FlushFragments();
-        if (logical.Count > 0 || hadBreak)
-            foreach (var row in StaticLineLayout.Wrap(logical, alignment, availableWidth: width))
-                yield return row;
+        return logical;
 
         void FlushFragments()
         {
@@ -201,6 +191,20 @@ internal sealed partial class PresentationRenderer(
             logical.AddRange(glyphs);
             prefix += glyphs.Sum(glyph => glyph.Cells);
             fragments.Clear();
+        }
+    }
+
+    private static IEnumerable<PortableValue.Record> FlattenInline(IEnumerable<PortableValue.Record> items)
+    {
+        foreach (var item in items)
+        {
+            if (StringField(item, "kind") == "inline")
+            {
+                foreach (var child in FlattenInline(Records(item, "items")))
+                    yield return child;
+            }
+            else
+                yield return item;
         }
     }
 
