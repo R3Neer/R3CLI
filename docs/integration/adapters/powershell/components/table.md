@@ -25,7 +25,7 @@ Provide at least one row. Positional rows are arrays. Named rows may use diction
 
 Construction captures the supplied row fields or positions. Custom objects used solely with selectors export the selected values when they have no named or positional row shape. Automatic alignment follows the type of the original selected value, including inside another component. The visual description contains the displayed cells. `ConvertTo-R3CliTableResult` emits the captured rows, including hidden fields, in the portable result format.
 
-`RowSchema` describes named rows. Inline row schemas validate required fields and preserve declared types, and are used for table export if a separate export schema is omitted.
+`RowSchema` describes named rows. Inline row schemas validate required fields and preserve declared types, and are used for table export if a separate export schema is omitted. When a selected field is declared optional and missing from a row, its display value is null and any presentation callback receives null. The exported source row keeps that field absent.
 
 ## Example
 

@@ -54,6 +54,32 @@ try {
     Assert-Equal '2 KiB' $projectedJson.component.rows[0][0].text
     Assert-Equal 'size 2048' $projectedJson.component.rows[0][1].text
 
+    $optionalSchema = @{
+        fields = @{ name = @{ type = 'string' }; size = @{ type = 'bytesize' } }
+        optional = @('size')
+    }
+    $size = New-R3CliColumn Size -Field size
+    $optionalRows = @(@{ name = 'absent' }, @{ name = 'present'; size = 2048 })
+    $optionalTable = New-R3CliTable -Columns @($size) -Rows $optionalRows -RowSchema $optionalSchema
+    $optionalJson = ConvertTo-R3CliJson $optionalTable | ConvertFrom-Json -AsHashtable
+    Assert-Equal 'null' $optionalJson.component.rows[0][0].text
+    Assert-Equal '2 KiB' $optionalJson.component.rows[1][0].text
+    $exported = ConvertFrom-R3CliResult ($optionalTable | ConvertTo-R3CliTableResult) -PreserveTypes
+    Assert-Equal 'absent' $exported[0].name
+    Assert-Equal $false $exported[0].Contains('size')
+    Assert-Equal bytesize $exported[1].size['$type']
+    Assert-Equal 2048 $exported[1].size.value
+    $formattedSize = New-R3CliColumn Size -Field size -Presentation {
+        param($value)
+        if ($null -eq $value) { New-R3CliSubtext 'Not supplied' } else { New-R3CliSubtext "$value bytes" }
+    }
+    $optionalProjection = New-R3CliTable -Columns @($formattedSize, (New-R3CliColumn Name -Selector { param($row) $row.name })) `
+        -Rows $optionalRows -RowSchema $optionalSchema
+    $projectionJson = ConvertTo-R3CliJson $optionalProjection | ConvertFrom-Json -AsHashtable
+    Assert-Equal 'Not supplied' $projectionJson.component.rows[0][0].text
+    Assert-Equal 'absent' $projectionJson.component.rows[0][1].text
+    Assert-Rejected { New-R3CliTable -Columns @((New-R3CliColumn Name -Field name)) -Rows @(@{ size = 2 }) -RowSchema $optionalSchema } '*Missing field*'
+
     $field = New-R3CliField Size (New-R3CliSemanticValue bytesize 2048)
     Assert-Equal '2 KiB' (ConvertTo-R3CliJson $field | ConvertFrom-Json -AsHashtable).component.text
     $data = @{

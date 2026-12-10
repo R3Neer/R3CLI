@@ -75,16 +75,20 @@ function New-R3CliTable {
         if ($column -isnot [Collections.IDictionary]) { throw 'Expected an R3CLI column or a header string.' }
         $column
     })
+    $optionalFields = if ($null -ne $RowSchema) { $RowSchema['optional'] }
+    # Use positional display cells when a selected optional field can be absent from the source record.
+    $projectSchema = $null -ne $RowSchema -and ($selectors | Where-Object {
+        $_.Contains('selector') -or ($_.Contains('field') -and $_['field'] -cin $optionalFields)
+    } | Select-Object -First 1)
     $wireColumns = @(for ($index = 0; $index -lt $Columns.Count; $index++) {
         $column = @($selectors)[$index]
         $wire = [ordered]@{ header = $column['header']; alignment = $column['alignment'] }
-        if ($null -eq $RowSchema -or $column.Contains('selector')) { $wire.index = $index }
+        if ($null -eq $RowSchema -or $projectSchema) { $wire.index = $index }
         elseif ($column.Contains('field')) { $wire.field = $column['field'] }
         else { $wire.index = $column['index'] }
         $wire
     })
 
-    $projectSchema = $null -ne $RowSchema -and @($selectors | Where-Object { $_.Contains('selector') }).Count -gt 0
     $categorySets = @(for ($index = 0; $index -lt $Columns.Count; $index++) {
         ,([Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal))
     })
@@ -113,10 +117,11 @@ function New-R3CliTable {
                     $value = & $column['selector'] $source
                 } elseif ($column.Contains('field')) {
                     $field = $column['field']
-                    if ($row -isnot [Collections.IDictionary] -or -not $row.Contains($field)) {
+                    $value = if ($row -is [Collections.IDictionary] -and $row.Contains($field)) {
+                        $row[[string] $field]
+                    } elseif ($field -cnotin $optionalFields) {
                         throw "Missing field '$field'."
                     }
-                    $value = $row[[string] $field]
                 } else {
                     $position = $column['index']
                     if ($null -eq $row -or $position -lt 0 -or $position -ge $row.PSBase.Count) { throw "Missing index $position." }
@@ -160,15 +165,6 @@ function New-R3CliTable {
 
     $component = [ordered]@{ kind = 'table'; columns = @($wireColumns); rows = $wireRows.ToArray() }
     if ($null -ne $RowSchema -and -not $projectSchema) { $component.rowSchema = $RowSchema }
-    if ($projectSchema) {
-        for ($index = 0; $index -lt $Columns.Count; $index++) {
-            $column = @($selectors)[$index]
-            $wireColumns[$index] = [ordered]@{
-                header = $column['header']; alignment = $column['alignment']; index = $index
-            }
-        }
-        $component.columns = @($wireColumns)
-    }
     $table = [ordered]@{ mode = 'construct'; component = $component }
     $table.PSObject.TypeNames.Insert(0, 'R3Cli.Presentation.Table')
     $table.PSObject.Properties.Add([psnoteproperty]::new('R3CliRows', $sourceRows.ToArray()))
