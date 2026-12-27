@@ -87,7 +87,14 @@ def _aligned_text_report():
                 {**_line("L界R"), "alignment": "center"},
                 _line("a" * 74 + "   " + "next"),
                 _line("z" * 79 + "界"),
-                _line("z" * 79 + "e\u0301!")
+                _line("z" * 79 + "e\u0301!"),
+                {
+                    "kind": "line",
+                    "items": [
+                        {"kind": "text", "text": "z" * 79 + "1"},
+                        {"kind": "subtext", "text": "\uFE0F\u20E3"},
+                    ],
+                },
             ],
         }
     )
@@ -178,7 +185,7 @@ class StaticCases:
         )
 
     def test_static_replay_escapes_text_controls_without_losing_line_breaks(self):
-        component = _line("Esc: \x1b[31mred\tend\r\nNext line")
+        component = _line("Esc: \x1b[31mred\tend\r\nNext line\r\x9b0m\u202eRTL\u2069")
         with RunningSession(self) as session:
             session.send("open", output="stderr")
             session.send("show", inputs=[_description(component)])
@@ -188,7 +195,7 @@ class StaticCases:
         self.assertNotIn("\x1b", stderr)
         self.assertNotIn("\t", stderr)
         self.assertEqual(
-            [r"Esc: \u001B[31mred\tend", "Next line"],
+            [r"Esc: \u001B[31mred\tend", r"Next line\u000D\u009B0m\u202ERTL\u2069"],
             stderr.strip("\r\n").splitlines(),
         )
 
@@ -248,6 +255,8 @@ class StaticCases:
                 "界",
                 "z" * 79 + "e\u0301",
                 "!",
+                "z" * 79,
+                "1\uFE0F\u20E3",
             ],
             lines,
         )

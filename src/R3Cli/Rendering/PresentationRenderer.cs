@@ -96,7 +96,12 @@ internal sealed partial class PresentationRenderer(
             console!.Write(new ComposedOutput(prepared.Rows, writer.NewLine));
         else
             foreach (var line in prepared.Rows)
-                writer.WriteLine(string.Concat(line.Select(part => part.Text)));
+                writer.WriteLine(line.Length switch
+                {
+                    0 => "",
+                    1 => line[0].Text,
+                    _ => string.Concat(line.Select(part => part.Text))
+                });
 
         writer.Flush();
     }
@@ -106,13 +111,14 @@ internal sealed partial class PresentationRenderer(
 
     private static Segment[][] PaintRegion(Segment[][] rows, Color background)
     {
-        int width = rows.Max(row => row.Sum(part => part.CellCount()));
-        return [.. rows.Select(row =>
+        int[] widths = rows.Select(RowWidth).ToArray();
+        int width = widths.Max();
+        return [.. rows.Select((row, index) =>
         {
             var filled = row.Select(part => part.Style.Background == Color.Default
                 ? new Segment(part.Text, new Style(part.Style.Foreground, background, part.Style.Decoration))
                 : part).ToList();
-            int gap = width - row.Sum(part => part.CellCount());
+            int gap = width - widths[index];
             if (gap > 0)
                 filled.Add(new Segment(new string(' ', gap), new Style(background: background)));
             return filled.ToArray();
@@ -138,10 +144,7 @@ internal sealed partial class PresentationRenderer(
             string kind = StringField(item, "kind");
             switch (kind)
             {
-                case "text":
-                case "subtext":
-                case "colored-text":
-                case "command":
+                case var _ when IsTextInline(kind):
                     Style style = InlineStyle(item);
                     string[] chunks = DisplayText(item).Split('\n');
                     for (int index = 0; index < chunks.Length; index++)
@@ -165,9 +168,7 @@ internal sealed partial class PresentationRenderer(
                     break;
                 case "tab-leader":
                     FlushFragments();
-                    var leader = LeaderGlyphs(item, prefix, width).ToArray();
-                    logical.AddRange(leader);
-                    prefix += leader.Sum(glyph => glyph.Cells);
+                    AppendGlyphs(LeaderGlyphs(item, prefix, width));
                     break;
                 case var _ when IsHelpSyntax(kind):
                     FlushFragments();
@@ -187,10 +188,17 @@ internal sealed partial class PresentationRenderer(
 
         void FlushFragments()
         {
-            var glyphs = StaticLineLayout.Text(fragments, width).ToArray();
-            logical.AddRange(glyphs);
-            prefix += glyphs.Sum(glyph => glyph.Cells);
+            AppendGlyphs(StaticLineLayout.Text(fragments, width));
             fragments.Clear();
+        }
+
+        void AppendGlyphs(IEnumerable<StaticLineLayout.Glyph> glyphs)
+        {
+            foreach (var glyph in glyphs)
+            {
+                logical.Add(glyph);
+                prefix += glyph.Cells;
+            }
         }
     }
 
@@ -213,10 +221,11 @@ internal sealed partial class PresentationRenderer(
         string label = StringField(block, "label");
         string text = StringField(block, "text");
         var logical = StaticLineLayout.Text(label, SecondaryStyle, width).ToList();
-        int prefix = logical.Sum(glyph => glyph.Cells);
+        var valueGlyphs = StaticLineLayout.Text(text, Style.Plain, width);
         if (block.Fields.TryGetValue("separator", out var separator))
         {
-            var valueGlyphs = StaticLineLayout.Text(text, Style.Plain, width).ToArray();
+            valueGlyphs = valueGlyphs.ToArray();
+            int prefix = logical.Sum(glyph => glyph.Cells);
             int firstSpan = valueGlyphs.TakeWhile(glyph => !glyph.CanBreak).Sum(glyph => glyph.Cells);
             int limit = Math.Max(0, width - firstSpan);
             logical.AddRange(LeaderGlyphs((PortableValue.Record)separator, prefix, limit));
@@ -227,7 +236,7 @@ internal sealed partial class PresentationRenderer(
         }
 
         int valueStart = logical.Sum(glyph => glyph.Cells);
-        logical.AddRange(StaticLineLayout.Text(text, Style.Plain, width));
+        logical.AddRange(valueGlyphs);
         int continuation = valueStart <= width / 2 ? valueStart : 0;
         return StaticLineLayout.Wrap(logical, "left", continuation, availableWidth: width);
     }
@@ -316,20 +325,33 @@ internal sealed partial class PresentationRenderer(
 
     private static string DisplayText(PortableValue.Record inline) => EscapeDisplay(StringField(inline, "text"));
 
+    private static bool IsTextInline(string kind) => kind is "text" or "subtext" or "colored-text" or "command";
+
     private static string EscapeDisplay(string value, bool keepTabs = false)
     {
-        string text = value.Replace("\r\n", "\n");
-        var display = new StringBuilder(text.Length);
-        foreach (char character in text)
+        StringBuilder? display = null;
+        int start = 0;
+        for (int index = 0; index < value.Length; index++)
         {
-            if (character == '\t' && !keepTabs)
-                display.Append("\\t");
-            else if (character is not ('\n' or '\t') && TextValidation.IsUnsafeControl(character))
-                display.Append(FormattableString.Invariant($"\\u{(int)character:X4}"));
-            else
-                display.Append(character);
+            char character = value[index];
+            string? replacement = character switch
+            {
+                '\n' => null,
+                '\t' => keepTabs ? null : "\\t",
+                '\r' when index + 1 < value.Length && value[index + 1] == '\n' => "",
+                _ when TextValidation.IsUnsafeControl(character) =>
+                    FormattableString.Invariant($"\\u{(int)character:X4}"),
+                _ => null
+            };
+            if (replacement is null)
+                continue;
+
+            display ??= new StringBuilder(value.Length);
+            display.Append(value, start, index - start).Append(replacement);
+            start = index + 1;
         }
-        return display.ToString();
+
+        return display?.Append(value, start, value.Length - start).ToString() ?? value;
     }
 
     private static string StringField(PortableValue.Record record, string key) =>
@@ -386,14 +408,15 @@ internal sealed partial class PresentationRenderer(
         UseAscii && pattern.Any(character => !char.IsAscii(character)) ? asciiFallback : pattern;
 
     private static Segment Plain(string text) => new(text, Style.Plain);
-    private static int Width(string text) => Plain(text).CellCount();
+    private static int Width(string text) => StaticLineLayout.Cells(text);
+    private static int RowWidth(Segment[] row) => row.Sum(StaticLineLayout.Cells);
 
     private sealed class ComposedOutput(Segment[][] lines, string newline) : IRenderable
     {
         /// <summary>Measures the widest composed line within the requested width.</summary>
         public Measurement Measure(RenderOptions options, int maxWidth)
         {
-            int width = lines.Max(line => line.Sum(segment => segment.CellCount()));
+            int width = lines.Max(RowWidth);
             return new Measurement(0, Math.Min(width, maxWidth));
         }
 
