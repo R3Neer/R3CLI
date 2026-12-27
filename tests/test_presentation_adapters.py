@@ -598,7 +598,7 @@ class PresentationAdapters(unittest.TestCase):
     def setUp(self):
         temporary = TemporaryDirectory(prefix="r3cli adapter contract ")
         self.addCleanup(temporary.cleanup)
-        self.folder = Path(temporary.name)
+        self.folder = Path(temporary.name).resolve()
         bridge_folder = self.folder / "bridge with spaces"
         shutil.copytree(self.original_bridge.parent, bridge_folder)
         self.bridge = bridge_folder / self.original_bridge.name
