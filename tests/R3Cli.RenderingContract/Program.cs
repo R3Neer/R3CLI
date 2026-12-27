@@ -2,11 +2,37 @@ using R3Cli;
 using R3Cli.Rendering;
 using R3Cli.Sessions;
 
+CheckOverrides();
 CheckRegions();
 CheckFrames();
 LayoutCases.Run();
 CheckBindingIndex();
 Console.WriteLine("Rendering contracts passed");
+
+static void CheckOverrides()
+{
+    var file = Path.GetTempFileName();
+    try
+    {
+        File.WriteAllText(file, """
+            [output]
+            colour = "never"
+            characters = "unicode"
+            motion = "never"
+            auto-activity-after-ms = false
+            [tokens]
+            custom = "#abcdef"
+            """);
+        var original = OutputConfiguration.Load(file).WithTerminalBackground("#FFFFFF");
+        var changed = original.WithOverrides("always", ascii: true);
+        Check(changed.Colour == "always" && changed.Characters == "ascii", "Adapter flags ignored.");
+        Check(original.Colour == "never" && original.Characters == "unicode", "Adapter mutated original policy.");
+        Check(changed.AutoActivityAfterMs is null && changed.Motion == "never"
+            && changed.ThemeBackground == original.ThemeBackground && changed.GetToken("custom") == "#ABCDEF",
+            "Unrelated configuration lost.");
+    }
+    finally { File.Delete(file); }
+}
 
 static void CheckRegions()
 {

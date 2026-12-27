@@ -106,6 +106,21 @@ public sealed class OutputConfiguration
         return ReferenceEquals(_theme, selected) ? this : new OutputConfiguration(_preferences, selected);
     }
 
+    /// <summary>Applies an adapter's explicit command-line options to this session only.</summary>
+    internal OutputConfiguration WithOverrides(string? colour = null, bool ascii = false)
+    {
+        if (colour is not (null or "auto" or "always" or "never"))
+            throw new ArgumentOutOfRangeException(nameof(colour));
+        if (colour is null && !ascii)
+            return this;
+
+        return new OutputConfiguration(_preferences with
+        {
+            Colour = colour ?? Colour,
+            Characters = ascii ? "ascii" : Characters
+        }, _theme);
+    }
+
     /// <summary>Gets the policy for enabling terminal colours.</summary>
     internal string Colour => _preferences.Colour;
     /// <summary>Gets the preference for Unicode or ASCII presentation.</summary>
@@ -149,7 +164,7 @@ public sealed class OutputConfiguration
         _ => throw new ArgumentOutOfRangeException(nameof(category))
     };
 
-    private sealed class Preferences
+    private sealed record Preferences
     {
         /// <summary>Indicates whether the caller chose the palette instead of relying on terminal matching.</summary>
         internal bool ThemeIsExplicit { get; init; }

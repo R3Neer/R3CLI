@@ -7,6 +7,9 @@
     <WarningsAsErrors>$(WarningsAsErrors);CS1591</WarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <!-- A source-built adapter may opt in to internal rendering policy without
+         exposing transport controls in the public component API. -->
+    <InternalsVisibleTo Include="$(R3CliAdapterAssembly)" Condition="'$(R3CliAdapterAssembly)' != ''" />
     <PackageReference Include="Spectre.Console" Version="0.57.2" />
     <PackageReference Include="Tomlyn" Version="0.19.0" />
     <EmbeddedResource Include="../../docs/configuration/built-in-themes.json" LogicalName="R3Cli.BuiltInThemes.json" />
