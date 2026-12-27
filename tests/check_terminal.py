@@ -21,7 +21,7 @@ def redirected(options):
     assert len(p.stderr.splitlines()) == 3, p.stderr
 
 
-def terminal(case, width=40, height=24, *, stdout=False, options=None):
+def terminal(case, width=40, height=24, *, stdout=False, options=None, raw_output=False):
     import fcntl
     import pty
     import select
@@ -47,6 +47,10 @@ def terminal(case, width=40, height=24, *, stdout=False, options=None):
 
     try:
         resize(width)
+        if raw_output:
+            attributes = termios.tcgetattr(slave)
+            attributes[1] &= ~termios.OPOST
+            termios.tcsetattr(slave, termios.TCSANOW, attributes)
         command = [EXE, case] + (["stdout"] if stdout else [])
         with subprocess.Popen(command, env=ENV | (options or {}), stdin=subprocess.PIPE,
                               stdout=slave if stdout or case == "shared" else subprocess.PIPE,
@@ -80,6 +84,8 @@ def terminal(case, width=40, height=24, *, stdout=False, options=None):
     sentinel = "Outside"[:width]
     stream.feed(sentinel + "\r\n" + raw)
     lines = [line.strip() for line in screen.display if line.strip()]
+    if height == 1:
+        return raw, lines
     if not case.startswith("clipped"):
         assert lines[0] == sentinel, (case, raw, lines)
     print(case, width, len(data), lines)
@@ -93,6 +99,11 @@ def unix(config):
         assert "Complete" in lines[0] and "Ready café 雪" in lines[1], lines
         assert terminal("width", width, stdout=True)[1] == ["=" * width]
     plain = {"NO_COLOR": "1"}
+    # A host in raw output mode will not translate LF to CRLF for us.
+    assert terminal("views", options=plain, raw_output=True)[1] == ["Tall A", "Tall B", "Tall C", "Tall D"]
+    # There must always be room for a trailing cursor row before taking ownership.
+    raw, _ = terminal("activity", height=1, options=plain)
+    assert "\x1b" not in raw and "Starting" in raw and "Complete" in raw, raw
     raw, _ = terminal("tree", 5, options=plain)
     assert "└ 1️⃣" in raw, raw
     raw, lines = terminal("middle", options=plain)
@@ -122,9 +133,13 @@ def unix(config):
                 assert "\x1b" not in raw.split("Intervening output")[1], raw
         if case == "clipped-timed":
             assert raw.count("X Working") == 1, raw
-    for options in ({"CI": "true"}, {"TERM": "dumb"}, {"R3CLI_CONFIG": config}):
+    for options in ({"CI": "true"}, {"TERM": "dumb"}, {"TERM": "unknown"}, {"R3CLI_CONFIG": config}):
         raw, lines = terminal("activity", options=options | plain)
         assert "\x1b" not in raw and len(lines) == 3, raw
+    forced = Path(config).with_name("explicit motion.toml")
+    forced.write_text('[output]\nmotion="always"\n')
+    raw, lines = terminal("motion", options=plain | {"CI": "true", "R3CLI_CONFIG": str(forced)})
+    assert "Y Working" in raw and len(lines) == 1, raw
 
 
 def windows(folder):
@@ -132,12 +147,25 @@ def windows(folder):
 
     # Read the actual character buffer after the consumer exits, before closing ConPTY.
     driver = CONPTY_SCREEN_HELPERS + r"""
-result = subprocess.run(sys.argv[3:], stdout=subprocess.PIPE, timeout=10, check=True)
-assert json.loads(result.stdout) == {"ok": True}
+import time
+with subprocess.Popen(sys.argv[3:], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+    try:
+        marker = {"motion": "Y Working", "bindings": "after"}.get(sys.argv[4])
+        if marker:
+            deadline = time.monotonic() + 10
+            while not any(marker in line for line in visible_rows(kernel, screen)):
+                if child.poll() is not None or time.monotonic() >= deadline:
+                    raise AssertionError((marker, visible_rows(kernel, screen)))
+                time.sleep(.01)
+        output, _ = child.communicate(input=b"\n" if marker else None, timeout=10)
+        assert child.returncode == 0 and json.loads(output) == {"ok": True}, output
+    finally:
+        if child.poll() is None:
+            child.kill()
 rows = [line.strip() for line in visible_rows(kernel, screen) if line.strip()]
 Path(sys.argv[1], "snapshot.json").write_text(json.dumps(rows), encoding="utf-8")
 """
-    for case in ("activity", "views", "stages", "remove"):
+    for case in ("activity", "views", "stages", "remove", "bindings", "motion", "middle", "empty"):
         _capture_conpty(folder, "probe", [str(EXE), case], ENV, 42, driver_source=driver)
         lines = json.loads((folder / "snapshot.json").read_text(encoding="utf-8"))
         print(case, lines)
@@ -149,6 +177,14 @@ Path(sys.argv[1], "snapshot.json").write_text(json.dumps(rows), encoding="utf-8"
             assert "100%" in str(lines) and "25%" not in str(lines), lines
         if case == "remove":
             assert lines == ["Replacement"], lines
+        if case == "bindings":
+            assert lines == ["after"], lines
+        if case == "motion":
+            assert len(lines) == 1 and "Working" in lines[0], lines
+        if case == "middle":
+            assert lines == ["Header", "Final", "Done", "Last"], lines
+        if case == "empty":
+            assert lines == ["Visible"], lines
 
 
 with tempfile.TemporaryDirectory() as folder:
