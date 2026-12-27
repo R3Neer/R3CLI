@@ -2,6 +2,17 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using R3Cli;
 
+if (args is ["animate", var rows])
+{
+    using var session = Output.Use(StandardChannel.Stderr);
+    var spinner = new Spinner([new Symbol("X"), new Symbol("Y")], new TimedFrames(32));
+    var data = new IComponent[] { new ActivityDisplay("Working", spinner: spinner) }
+        .Concat(Enumerable.Range(1, int.Parse(rows)).Select(i => (IComponent)new Text($"Stable text row {i} with trailing content")));
+    Output.Show(data);
+    Console.ReadLine();
+    return;
+}
+
 Console.WriteLine($"{RuntimeInformation.FrameworkDescription}, {RuntimeInformation.RuntimeIdentifier}");
 if (args is ["layout"])
 {

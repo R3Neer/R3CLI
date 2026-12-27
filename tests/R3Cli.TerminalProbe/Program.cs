@@ -43,10 +43,30 @@ using (Output.Use(channel, configuration))
             Console.ReadLine();
             bound.Close();
             break;
+        case "empty":
+            var pending = Output.Show("Hidden");
+            using (Output.Use(StandardChannel.Stderr, configuration))
+                Output.Show(Array.Empty<IComponent>());
+            pending.Update("Visible");
+            break;
+        case "clipped-timed":
+            var rotating = new Spinner([new Symbol("X"), new Symbol("Y")], new TimedFrames(500));
+            var busy = Output.Show([new ActivityDisplay("Working", spinner: rotating),
+                .. Enumerable.Range(1, 12).Select(i => new Text($"Line {i}"))]);
+            Console.ReadLine();
+            busy.Close();
+            break;
+        case "clipped-resize":
+        case "clipped-borrowed":
         case "clipped":
             var growing = Output.Show("Preview");
             growing.Update(Enumerable.Range(1, 12).Select(i => new Text($"Line {i}")).Cast<IComponent>());
             Console.ReadLine();
+            if (args[0] == "clipped-borrowed")
+            {
+                using var borrowed = Output.Use(Console.Error);
+                Output.Show("Intervening output");
+            }
             growing.Close();
             break;
         case "resize":
@@ -71,6 +91,18 @@ using (Output.Use(channel, configuration))
             var erased = Output.Show("Erase");
             erased.Remove();
             Output.Show("Replacement");
+            break;
+        case "middle":
+            var banner = Output.Show("Header");
+            var phase = Output.Show("Progress row");
+            var footer = Output.Show("Fixed A", "Fixed B");
+            phase.Update("Done");
+            phase.Update("Very long entry", "Done");
+            phase.Update("Final", "Done");
+            footer.Update("Last");
+            banner.Close();
+            phase.Close();
+            footer.Close();
             break;
         case "traffic":
             var header = Output.Show(Enumerable.Range(1, 10).Select(i => (IComponent)new Text($"Fixed {i}")));

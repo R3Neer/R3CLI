@@ -20,18 +20,29 @@ internal sealed class AnsiRegion(StandardChannel channel, TextWriter writer, (in
         while (keep < _previous.Length && keep < visible.Rows.Length && SameRow(_previous[keep], visible.Rows[keep]))
             keep++;
 
-        // Start on the line following our last row. Move up one row at a time,
-        // clearing only rows previously emitted. Never erase to the end of the screen.
+        // A trailing block can stay where it is only if its screen rows did not move.
+        int end = visible.Rows.Length;
+        if (_previous.Length == end)
+            while (end > keep && SameRow(_previous[end - 1], visible.Rows[end - 1]))
+                end--;
+        int skip = visible.Rows.Length - end;
+
+        // Start on the line following our last row. Clear only the old changed rows.
         if (_previous.Length > keep)
         {
             writer.Write('\r');
-            for (int i = keep; i < _previous.Length; i++)
+            if (skip > 0)
+                writer.Write(FormattableString.Invariant($"\x1b[{skip}A"));
+            for (int i = keep; i < _previous.Length - skip; i++)
                 writer.Write("\x1b[A\x1b[2K");
         }
 
-        if (visible.Rows.Length > keep)
-            emit(keep == 0 ? visible : visible with { Rows = visible.Rows[keep..] });
-        else if (_previous.Length > keep)
+        if (end > keep)
+            emit(keep == 0 && skip == 0 ? visible : visible with { Rows = visible.Rows[keep..end] });
+
+        if (skip > 0)
+            writer.Write(FormattableString.Invariant($"\x1b[{skip}B"));
+        if (skip > 0 || _previous.Length > keep && end == keep)
             writer.Flush();
 
         _previous = visible.Rows;
