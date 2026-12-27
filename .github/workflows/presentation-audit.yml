@@ -54,6 +54,7 @@ jobs:
           using (Output.Use(StandardChannel.Stderr, OutputConfiguration.FromEnvironment()))
           {
               new Title("R3CLI").Show();
+              new Text("width probe alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron").Show();
               var task = new ActivityDisplay("Starting").Show();
               Thread.Sleep(260);
               task.Update(new ActivityDisplay("Complete", state: TaskState.Succeeded));
@@ -109,16 +110,17 @@ jobs:
                   master,slave=pty.openpty()
                   fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack("HHHH",24,width,0,0))
                   p=sp.run([exe],env=env,stdin=sp.DEVNULL,stderr=slave,stdout=sp.PIPE,timeout=15)
-                  os.close(slave)
                   assert p.returncode==0 and json.loads(p.stdout)=={"ok":True}
                   data=b""
-                  while True:
+                  import select
+                  while select.select([master],[],[],0.5)[0]:
                       try: chunk=os.read(master,65536)
                       except OSError as e:
                           if e.errno==errno.EIO: break
                           raise
                       if not chunk: break
                       data+=chunk
+                  os.close(slave)
                   os.close(master)
                   raw=data.decode()
               print(width,repr(raw))
