@@ -13,7 +13,9 @@ An output scope establishes the destination and preferences for its session. Eac
 | `Output` and `OutputDestination` | Select the standard channel or borrowed writer and create the session |
 | `OutputSession` | Own view placement, coordinate refresh and choose stable emission or repaint |
 | `PresentationRenderer` | Apply the configuration, measure content at the captured width and prepare rows |
-| `TerminalRepaint` | Verify Windows console geometry, cursor position and owned cells before editing |
+| `TerminalRepaint` | Serialize writes, release conflicting regions and schedule one refresh at a time |
+| `WindowsRegion` | Verify the console geometry, cursor position and previously written cells before editing |
+| `AnsiRegion` | Check the selected Unix terminal dimensions and rewrite changed rows relative to the cursor |
 
 ## Rules
 
@@ -21,7 +23,9 @@ The session uses its `OutputConfiguration` for the lifetime of the scope. A new 
 
 `PresentationRenderer.Prepare` reads the width once. An unknown width uses 80 cells; zero produces no rows. The resulting `PreparedOutput` contains the rows and the width used to compose them. The renderer resolves token styles, local overrides, table alignment and the optional region background while preparing those rows. The terminal layer checks the current viewport separately before writing a replacement.
 
-Each standard channel is evaluated independently. A borrowed `TextWriter` uses stable output. An attached Windows terminal can repaint if R3CLI can verify ownership of the affected region. `motion = auto` suppresses timed refresh in CI; `motion = never` selects stable output. Explicit updates can still repaint a verified region when timed refresh is suppressed by CI. See [[docs/presentation/output/capabilities|Capabilities and stable output]].
+Each standard channel has its own capability checks. A redirected channel or borrowed `TextWriter` uses stable output. The session coordinates its writes with other standard-channel sessions in the same process. Windows checks the console buffer before replacing a region. Linux and macOS use relative VT movement on a measurable ANSI terminal. Start on a fresh line and keep the terminal exclusive until the view closes. See [[docs/presentation/architecture/mounted-views|Mounted views and safe repaint]] for the limits of VT ownership.
+
+In CI, `motion = "auto"` suppresses timed refresh. An explicit update can still replace a verified Windows region. Unix uses stable output by default in CI. On all platforms `motion = "always"` requests animation where supported and `motion = "never"` selects [[docs/presentation/output/capabilities|stable output]].
 
 ## Class diagram
 
@@ -30,7 +34,10 @@ classDiagram
     OutputDestination ..> OutputSession : creates
     OutputSession --> OutputConfiguration : session preferences
     OutputSession --> PresentationRenderer
-    OutputSession --> TerminalRepaint : eligible Windows channel
+    OutputSession --> TerminalRepaint : coordinates standard channels
+    TerminalRepaint --> TerminalRegion : opens when eligible
+    TerminalRegion <|-- WindowsRegion
+    TerminalRegion <|-- AnsiRegion
     PresentationRenderer ..> PreparedOutput : prepares
     TerminalRepaint ..> PreparedOutput : replaces owned rows
 ```
