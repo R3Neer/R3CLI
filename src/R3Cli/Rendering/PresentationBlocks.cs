@@ -166,7 +166,7 @@ internal sealed partial class PresentationRenderer
     }
 
     private static int HeadingRuleWidth(Segment[][] title, int availableWidth) =>
-        Math.Min(availableWidth, 4 + title.Select(row => row.Sum(part => part.CellCount())).DefaultIfEmpty().Max());
+        Math.Min(availableWidth, 4 + title.Select(RowWidth).DefaultIfEmpty().Max());
 
     private IEnumerable<Segment[]> LiteralRows(PortableValue.Record block, int width)
     {
@@ -181,11 +181,12 @@ internal sealed partial class PresentationRenderer
             rows.AddRange(StaticLineLayout.Wrap(LiteralGlyphs(line, style, innerWidth), "left",
                 availableWidth: innerWidth));
 
-        int widest = rows.Max(row => row.Sum(part => part.CellCount()));
-        foreach (var row in rows)
+        int[] widths = rows.Select(RowWidth).ToArray();
+        int widest = widths.Max();
+        for (int index = 0; index < rows.Count; index++)
         {
-            int remainder = widest - row.Sum(part => part.CellCount());
-            yield return [new Segment(new string(' ', padding), paddingStyle), .. row,
+            int remainder = widest - widths[index];
+            yield return [new Segment(new string(' ', padding), paddingStyle), .. rows[index],
                 new Segment(new string(' ', padding + remainder), paddingStyle)];
         }
     }

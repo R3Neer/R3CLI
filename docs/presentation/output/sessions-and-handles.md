@@ -12,7 +12,7 @@ The static Output facade and extension methods expose placement actions. OutputS
 
 ## API contract
 
-These are API extracts, not implementation bodies or a compiling source file. Input unions and extension blocks use the [[docs/integration/build-baseline|C# 15 preview baseline]].
+These are API extracts, not implementation bodies or a compiling source file. Input unions and extension blocks use the [[docs/integration/build-baseline|C# 15 baseline]].
 
 ```csharp
 public enum StandardChannel { Stdout, Stderr }

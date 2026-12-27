@@ -31,7 +31,11 @@ Remove invalidates the group and its descendants. It can erase a closed group's 
 
 ### Repaint and loss of ownership
 
-Coordinate one editable region per physical terminal. Sessions sharing that terminal, including stdout and stderr when they reach the same surface, serialize their writes and repaint operations through the same coordination. Prepare the ordered contents for the current width. Verify the cursor and previously written cells before replacing the owned rows. Limit cursor operations and erasure to the owned region. Preserve unrelated screen contents and scrollback.
+Coordinate one editable region per physical terminal. Sessions sharing that terminal, including stdout and stderr when they reach the same surface, serialize their writes and repaint operations through the same coordination. Prepare the ordered contents for the current width. Limit cursor operations and erasure to the owned region. Preserve unrelated screen contents and scrollback.
+
+On Windows, verify the console handle, viewport, cursor and previously written cells before moving the cursor. On Linux and macOS, use relative VT row movement only on an ANSI-capable terminal with measurable dimensions. Recheck both dimensions before writing. Retain unchanged leading rows, erase only the old suffix and emit the replacement suffix. A write through another R3CLI standard-channel session invalidates the region, including when that session has motion disabled.
+
+VT has no portable way to read back the screen buffer. Begin on a fresh line and give the session exclusive use of the terminal until the view closes. Writes through raw streams, direct console calls, echoed input, other processes and independent bridge instances cannot be detected reliably. When sharing a terminal with such writers, select `motion = "never"` or a borrowed writer. The backend never reads stdin to query the cursor, hides the cursor or clears the entire display.
 
 When an editable animation grows past the terminal height, keep its logical views and render only the first rows that fit, leaving room for the cursor. Replacements, animation and removal still update that preview in place. Once all its roots close, write the full final snapshot if the preview was clipped, then release the region. Already closed output outside the region stays in the terminal history.
 

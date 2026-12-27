@@ -22,10 +22,13 @@ internal sealed partial class OutputSession(
         OutputDestination.WidthProvider(channel), configuration, applyOuterSpacing);
     private bool _disposed;
     private bool _changingPlacement;
-    private readonly string _motion = configuration.Motion;
-    private readonly TerminalRepaint? _repaint = channel is { } selected && OperatingSystem.IsWindows()
-        ? new TerminalRepaint(selected)
-        : null;
+    private readonly bool _motionEnabled = configuration.Motion == "always"
+        || configuration.Motion == "auto" && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI"));
+    private readonly bool _allowManualRepaint = configuration.Motion != "never" && OperatingSystem.IsWindows();
+    private readonly TerminalRepaint? _repaint = channel is { } selected
+        ? new TerminalRepaint(() => TerminalRegion.Open(selected, writer))
+        : !ownsWriter && (ReferenceEquals(writer, Console.Out) || ReferenceEquals(writer, Console.Error))
+            ? new TerminalRepaint(() => null) : null;
     private MountedViews? _mounted;
     private MountedViews Placements => _mounted ??= new MountedViews(this);
 

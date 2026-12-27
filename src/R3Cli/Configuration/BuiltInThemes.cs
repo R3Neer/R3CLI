@@ -26,40 +26,78 @@ internal static class BuiltInThemes
         StringComparer.Ordinal, Foreground, "subtext.foreground", "title.foreground", "accent.foreground",
         "success.symbol.foreground", "warning.symbol.foreground", "failure.symbol.foreground", LiteralBackground);
 
+    private const double MinimumContrast = 4.5;
     private static readonly Lazy<ImmutableDictionary<string, ThemePreset>> Catalog = new(ReadCatalog);
+    private static readonly Lazy<ThemeCandidate[]> Candidates = new(ReadCandidates);
 
     /// <summary>Looks up a palette by its exact catalogue name.</summary>
     internal static bool TryGet(string name, out ThemePreset? theme) => Catalog.Value.TryGetValue(name, out theme);
 
     /// <summary>Checks whether the value is an RGB colour in #RRGGBB form.</summary>
-    internal static bool IsRgb(string? value) =>
-        value is { Length: 7 } && value[0] == '#' && value.Skip(1).All(char.IsAsciiHexDigit);
-
-    /// <summary>Selects the closest palette that meets the contrast target, or returns null when none qualifies.</summary>
-    internal static ThemePreset? Select(string? terminalBackground)
+    internal static bool IsRgb(string? value)
     {
-        if (!IsRgb(terminalBackground))
-            return null;
-
-        var background = LinearRgb.FromHex(terminalBackground!);
-        var reference = background.ToOklab();
-        return Catalog.Value
-            .Where(item => HasContrast(item.Value, background.Luminance))
-            .OrderBy(item => reference.SquaredDistanceTo(LinearRgb.FromHex(item.Value.ReferenceBackground).ToOklab()))
-            .ThenByDescending(item => item.Value.Family == "Catppuccin")
-            .ThenBy(item => item.Key, StringComparer.Ordinal)
-            .Select(item => item.Value)
-            .FirstOrDefault();
+        if (value is not { Length: 7 } || value[0] != '#')
+            return false;
+        foreach (char digit in value.AsSpan(1))
+        {
+            if (!char.IsAsciiHexDigit(digit))
+                return false;
+        }
+        return true;
     }
 
-    private static bool HasContrast(ThemePreset preset, double background)
+    /// <summary>Selects the closest palette for a validated RGB background, or null when none qualifies.</summary>
+    internal static ThemePreset? Select(string? terminalBackground)
     {
-        const double target = 4.5;
+        if (terminalBackground is null)
+            return null;
+
+        var background = LinearRgb.FromHex(terminalBackground);
+        double luminance = background.Luminance;
+        var reference = background.ToOklab();
+        ThemePreset? closest = null;
+        double closestDistance = double.PositiveInfinity;
+        foreach (var candidate in Candidates.Value)
+        {
+            double distance = reference.SquaredDistanceTo(candidate.Reference);
+            if (distance < closestDistance && candidate.HasContrast(luminance))
+            {
+                closest = candidate.Preset;
+                closestDistance = distance;
+            }
+        }
+        return closest;
+    }
+
+    private static ThemeCandidate[] ReadCandidates() => Catalog.Value
+        .Where(item => HasLiteralBlockContrast(item.Value))
+        .OrderByDescending(item => item.Value.Family == "Catppuccin")
+        .ThenBy(item => item.Key, StringComparer.Ordinal)
+        .Select(item => new ThemeCandidate(
+            item.Value,
+            LinearRgb.FromHex(item.Value.ReferenceBackground).ToOklab(),
+            item.Value.Tokens.Where(token => token.Key != LiteralBackground)
+                .Select(token => LinearRgb.FromHex(token.Value).Luminance).ToArray()))
+        .ToArray();
+
+    private static bool HasLiteralBlockContrast(ThemePreset preset)
+    {
         double text = LinearRgb.FromHex(preset.Tokens[Foreground]).Luminance;
         double panel = LinearRgb.FromHex(preset.Tokens[LiteralBackground]).Luminance;
-        return Contrast(text, panel) >= target && preset.Tokens
-            .Where(token => token.Key != LiteralBackground)
-            .All(token => Contrast(LinearRgb.FromHex(token.Value).Luminance, background) >= target);
+        return Contrast(text, panel) >= MinimumContrast;
+    }
+
+    private sealed record ThemeCandidate(ThemePreset Preset, Oklab Reference, double[] ForegroundLuminances)
+    {
+        internal bool HasContrast(double background)
+        {
+            foreach (double foreground in ForegroundLuminances)
+            {
+                if (Contrast(foreground, background) < MinimumContrast)
+                    return false;
+            }
+            return true;
+        }
     }
 
     // WCAG relative luminance contrast https://www.w3.org/TR/WCAG22/#dfn-contrast-ratio

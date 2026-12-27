@@ -28,7 +28,7 @@ internal sealed partial class OutputSession
 
                 if (_repaint is not null && change.Roots.All(_regionRoots.Contains))
                 {
-                    var pass = MotionEnabled ? _timed.BeginPass() : null;
+                    var pass = BeginAnimation();
                     var region = _renderer.Prepare(change.SnapshotRegion(_regionRoots, Projector(pass)), isUpdate: false);
                     if (_repaint.TryReplace(region, _renderer.Write))
                     {
@@ -57,6 +57,9 @@ internal sealed partial class OutputSession
 
     private void ReconcileSubscriptions()
     {
+        if (_subscriptions.Count == 0 && !Placements.HasBindings)
+            return;
+
         var active = Placements.ActiveBindings().ToHashSet();
         foreach (var key in _subscriptions.Keys.Where(key => !active.Contains(key)).ToArray())
         {

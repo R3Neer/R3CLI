@@ -81,6 +81,7 @@ internal sealed partial class MountedViews(OutputSession owner) : IDisposable
         }
 
         _mounted.Clear();
+        _bindings.Clear();
     }
 
     private PlacementChange Prepare(MountedView target, IComponent[] components, bool newRoot)
@@ -186,12 +187,17 @@ internal sealed partial class MountedViews(OutputSession owner) : IDisposable
             Invalidate(invalidated);
 
         target.Items = items;
+        IndexBindings(target);
 
         if (added.Length == 0)
             return;
 
         foreach (var current in added)
+        {
             _mounted.Add(current.Handle, current);
+            if (current != target)
+                IndexBindings(current);
+        }
 
         lock (ReservationsLock)
         {
@@ -234,6 +240,7 @@ internal sealed partial class MountedViews(OutputSession owner) : IDisposable
         target.Items = [];
         target.Handle.State = ViewState.Removed;
         _mounted.Remove(target.Handle);
+        _bindings.Remove(target);
     }
 
     private static IEnumerable<MountedView> ChildViews(ImmutableArray<ViewItem> items)

@@ -142,7 +142,7 @@ number = "left"
         ]
         for name, config_text, invalid_key in cases:
             with self.subTest(case=name), TemporaryDirectory(prefix="r3cli invalid config ") as temporary:
-                config = _configuration_file(temporary, config_text)
+                config = _configuration_file(temporary, config_text).resolve()
                 process = subprocess.run(
                     [*self.command, "--session", "--config", str(config)],
                     input=b'{"version":1,"id":1,"op":"open","output":"stderr"}\n',

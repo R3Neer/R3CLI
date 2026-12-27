@@ -498,7 +498,7 @@ class NushellPresentationAdapter(unittest.TestCase):
     def setUp(self):
         temporary = TemporaryDirectory(prefix="r3cli isolated nushell ")
         self.addCleanup(self.cleanup_fixture, temporary)
-        self.folder = Path(temporary.name)
+        self.folder = Path(temporary.name).resolve()
         bridge_folder = self.folder / "bridge files with spaces"
         plugin_folder = self.folder / "plugin files with spaces"
         shutil.copytree(self.original_bridge.parent, bridge_folder)

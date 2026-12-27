@@ -5,9 +5,6 @@ internal sealed partial class OutputSession
     private readonly List<ViewHandle> _regionRoots = [];
     private readonly TimedPresentation _timed = new(TimeProvider.System);
 
-    private bool MotionEnabled => _repaint is not null && (_motion == "always"
-        || _motion == "auto" && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")));
-
     private void Present(MountedViews.PlacementChange change, bool isUpdate)
     {
         if (_repaint is null)
@@ -16,12 +13,12 @@ internal sealed partial class OutputSession
             return;
         }
 
-        if (_motion != "never")
+        if (_motionEnabled || _allowManualRepaint)
         {
             if (_regionRoots.Count > 0 && (!isUpdate || _regionRoots.Contains(change.RootHandle)))
             {
-                ViewHandle[] selected = isUpdate ? [.. _regionRoots] : [.. _regionRoots, change.RootHandle];
-                var pass = MotionEnabled ? _timed.BeginPass() : null;
+                IReadOnlyCollection<ViewHandle> selected = isUpdate ? _regionRoots : [.. _regionRoots, change.RootHandle];
+                var pass = BeginAnimation();
                 var region = _renderer.Prepare(change.SnapshotRegion(selected, Projector(pass)), isUpdate: false);
                 bool clipToViewport = isUpdate || pass?.Delay is not null || _repaint.IsClipped;
                 if (_repaint.TryReplace(region, _renderer.Write, clipToViewport))
@@ -36,7 +33,7 @@ internal sealed partial class OutputSession
             if (!isUpdate)
             {
                 ForgetRegion();
-                var pass = MotionEnabled ? _timed.BeginPass() : null;
+                var pass = BeginAnimation();
                 ViewHandle[] selected = [change.RootHandle];
                 var response = _renderer.Prepare(change.SnapshotRegion(selected, Projector(pass)), isUpdate: false);
                 if (_repaint.WriteAndOwn(response, _renderer.Write, clipToViewport: pass?.Delay is not null))
@@ -52,6 +49,8 @@ internal sealed partial class OutputSession
         ForgetRegion();
         _repaint.WriteStable(() => _renderer.Write(stable));
     }
+
+    private TimedPresentation.Pass? BeginAnimation() => _motionEnabled ? _timed.BeginPass() : null;
 
     private static Func<ViewHandle, ComponentDescription, bool, ComponentDescription>? Projector(
         TimedPresentation.Pass? pass) => pass is null ? null : pass.Project;
@@ -73,7 +72,7 @@ internal sealed partial class OutputSession
     {
         lock (_gate)
         {
-            if (_disposed || _changingPlacement || !MotionEnabled || _repaint is null || _regionRoots.Count == 0)
+            if (_disposed || _changingPlacement || !_motionEnabled || _repaint is null || _regionRoots.Count == 0)
                 return;
             if (!_repaint.IsOwned)
             {
@@ -128,7 +127,7 @@ internal sealed partial class OutputSession
             FinalizeRegion();
             return;
         }
-        if (!MotionEnabled)
+        if (!_motionEnabled)
             return;
 
         var pass = _timed.BeginPass();
@@ -140,7 +139,7 @@ internal sealed partial class OutputSession
     {
         if (_repaint is not null && _regionRoots.Contains(change.RootHandle))
         {
-            var pass = MotionEnabled ? _timed.BeginPass() : null;
+            var pass = BeginAnimation();
             var region = _renderer.Prepare(change.SnapshotRegion(_regionRoots, Projector(pass)), isUpdate: false);
             if (_repaint.TryReplace(region, _renderer.Write))
             {

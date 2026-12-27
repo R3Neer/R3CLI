@@ -21,7 +21,11 @@ internal static class OutputDestination
         if (writer is null)
         {
             var stream = channel == StandardChannel.Stdout ? Console.OpenStandardOutput() : Console.OpenStandardError();
-            writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true) { NewLine = "\n" };
+            // Do not rely on the host's ONLCR setting to return to column zero on a PTY.
+            writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true)
+            {
+                NewLine = redirected ? "\n" : "\r\n"
+            };
         }
         return new OutputSession(writer, configuration, applyOuterSpacing, channel: redirected ? null : channel, ownsWriter: true);
     }

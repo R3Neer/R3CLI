@@ -83,17 +83,19 @@ internal sealed partial class PresentationRenderer
         var wrapped = cells.Select((cell, index) => cell.LogicalLines(widths[index], LeaderGlyphs).SelectMany(line =>
             StaticLineLayout.Wrap(line, "left", availableWidth: widths[index])).ToArray()).ToArray();
 
-        for (int index = 0; index < wrapped.Max(lines => lines.Length); index++)
+        int height = wrapped.Max(lines => lines.Length);
+        var gap = Plain(new string(' ', TableGap));
+        for (int index = 0; index < height; index++)
         {
             var row = new List<Segment>();
             for (int column = 0; column < wrapped.Length; column++)
             {
                 if (column > 0)
-                    row.Add(Plain(new string(' ', TableGap)));
+                    row.Add(gap);
 
                 var lines = wrapped[column];
                 Segment[] segments = index < lines.Length ? lines[index] : [];
-                int slack = widths[column] - segments.Sum(segment => segment.CellCount());
+                int slack = widths[column] - RowWidth(segments);
                 int left = alignments[column] switch
                 {
                     "center" => slack / 2,
@@ -199,7 +201,7 @@ internal sealed partial class PresentationRenderer
     private IEnumerable<Segment[]> TreeLines(PortableValue.Record tree, int width)
     {
         var nodes = FlattenTree((PortableValue.Record)tree.Fields["root"], 0, true, []).ToArray();
-        int branch = TreeFits(nodes, 4, width) ? 4 : TreeFits(nodes, 2, width) ? 2 : 0;
+        int branch = TreeBranchWidth(nodes, width);
         foreach (var node in nodes)
         {
             int nodeWidth = width - branch * node.Depth;
@@ -226,28 +228,56 @@ internal sealed partial class PresentationRenderer
         }
     }
 
-    private bool TreeFits(TreeVisualNode[] nodes, int branch, int width) =>
-        nodes.All(node => node.Depth == 0
-            || (long)node.Depth * branch + FirstDrawableWidth(node.Line, width) <= width);
+    private int TreeBranchWidth(TreeVisualNode[] nodes, int width)
+    {
+        int branch = 4;
+        foreach (var node in nodes)
+        {
+            if (node.Depth == 0)
+                continue;
+
+            int drawable = FirstDrawableWidth(node.Line, width);
+            if ((long)node.Depth * 2 + drawable > width)
+                return 0;
+            if ((long)node.Depth * 4 + drawable > width)
+                branch = 2;
+        }
+
+        return branch;
+    }
 
     private int FirstDrawableWidth(PortableValue.Record line, int width)
     {
+        var fragments = new List<Segment>();
         foreach (var item in FlattenInline(Records(line, "items")))
         {
             string kind = StringField(item, "kind");
+            if (IsTextInline(kind))
+            {
+                fragments.Add(Plain(DisplayText(item)));
+                continue;
+            }
+
+            if (FirstVisible(StaticLineLayout.Text(fragments, int.MaxValue)) is int cells)
+                return cells;
+            fragments.Clear();
             if (kind == "tab-leader")
                 continue;
             if (kind == "spinner")
                 return SpinnerGlyph(item, int.MaxValue).Cells;
+            if (FirstVisible(SyntaxGlyphs(item, width, 0)) is int syntaxCells)
+                return syntaxCells;
+        }
 
-            var glyphs = IsHelpSyntax(kind) ? SyntaxGlyphs(item, width, 0)
-                : StaticLineLayout.Text(DisplayText(item), Style.Plain, int.MaxValue);
+        return FirstVisible(StaticLineLayout.Text(fragments, int.MaxValue)) ?? 1;
+
+        static int? FirstVisible(IEnumerable<StaticLineLayout.Glyph> glyphs)
+        {
             foreach (var glyph in glyphs)
                 if (glyph.Cells > 0 && !string.IsNullOrWhiteSpace(glyph.Text))
                     return glyph.Cells;
+            return null;
         }
-
-        return 1;
     }
 
     private static IEnumerable<TreeVisualNode> FlattenTree(
