@@ -80,6 +80,12 @@ using (Output.Use(channel, configuration))
             current.Close();
             header.Close();
             break;
+        case "tree":
+            Tree.From("root",
+                _ => new Dictionary<string, object?>(),
+                name => name == "root" ? ["child"] : Array.Empty<string>(),
+                name => name == "root" ? new Line("root") : new Line("1", new Subtext("\uFE0F\u20E3"))).Show();
+            break;
         case "width":
             new Separator(new Symbol("=")).Show();
             break;

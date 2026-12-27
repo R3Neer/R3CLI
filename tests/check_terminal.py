@@ -77,10 +77,11 @@ def terminal(case, width=40, height=24, *, stdout=False, options=None):
     raw = data.decode()
     screen = pyte.Screen(width, height)
     stream = pyte.Stream(screen)
-    stream.feed("Outside\r\n" + raw)
+    sentinel = "Outside"[:width]
+    stream.feed(sentinel + "\r\n" + raw)
     lines = [line.strip() for line in screen.display if line.strip()]
     if case != "clipped":
-        assert lines[0] == "Outside", (case, raw, lines)
+        assert lines[0] == sentinel, (case, raw, lines)
     print(case, width, len(data), lines)
     return raw, lines[1:]
 
@@ -92,6 +93,8 @@ def unix(config):
         assert "Complete" in lines[0] and "Ready café 雪" in lines[1], lines
         assert terminal("width", width, stdout=True)[1] == ["=" * width]
     plain = {"NO_COLOR": "1"}
+    raw, _ = terminal("tree", 5, options=plain)
+    assert "└ 1️⃣" in raw, raw
     raw, lines = terminal("traffic", options=plain)
     assert raw.count("Fixed 1\r") == 1, "Static rows were unnecessarily redrawn"
     assert lines == [f"Fixed {i}" for i in range(1, 11)] + ["Status 100"], lines

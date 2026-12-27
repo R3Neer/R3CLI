@@ -4,6 +4,7 @@ using R3Cli.Sessions;
 
 CheckRegions();
 CheckFrames();
+LayoutCases.Run();
 CheckBindingIndex();
 Console.WriteLine("Rendering contracts passed");
 

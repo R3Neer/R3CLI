@@ -65,6 +65,46 @@ jobs:
       - name: Validate the packaged Nushell adapter
         run: python tests/run_nushell_contract.py
 
+  portability:
+    name: Presentation / ${{ matrix.rid }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, rid: linux-x64}
+          - {os: macos-15, rid: osx-arm64}
+          - {os: windows-2022, rid: win-x64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      PYTHONUTF8: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Check public API and documentation
+        if: runner.os == 'Linux'
+        run: |
+          python scripts/check_dotnet_api.py
+          python scripts/validate-docs.py
+      - if: runner.os == 'Windows'
+        run: python -m pip install pywinpty
+      - if: runner.os != 'Windows'
+        run: python -m pip install pyte==0.8.2
+      - name: Managed and warning-free native consumers
+        run: python scripts/check_portability.py ${{ matrix.rid }}
+
   native-presentation:
     runs-on: windows-latest
     steps:
@@ -95,7 +135,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet build src/R3Cli.Bridge/R3Cli.Bridge.csproj -c Release
           dotnet build src/R3Cli.Nushell/R3Cli.Nushell.csproj -c Release
-          dotnet build tests/R3Cli.SessionContract/R3Cli.SessionContract.csproj -c Release
+          foreach ($project in (Get-ChildItem tests -Filter *.csproj -Recurse)) {
+            dotnet build $project.FullName -c Release
+          }
       - name: Verify C# formatting
         shell: pwsh
         run: |
