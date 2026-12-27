@@ -1,0 +1,141 @@
+name: Presentation portability audit
+on:
+  push:
+    branches: ['audit/presentation-6abedf9-cross-platform']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, rid: linux-x64}
+          - {os: macos-15, rid: osx-arm64}
+          - {os: windows-2022, rid: win-x64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    env:
+      RID: ${{ matrix.rid }}
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: C# contracts (JIT)
+        run: dotnet run --project tests/R3Cli.SessionContract -c Release
+      - name: Prepare standalone consumer
+        if: always()
+        shell: python {0}
+        run: |
+          from pathlib import Path
+          d = Path("AuditProbe")
+          d.mkdir()
+          (d/"AuditProbe.csproj").write_text("""<Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net11.0</TargetFramework>
+              <LangVersion>preview</LangVersion>
+              <ImplicitUsings>enable</ImplicitUsings>
+              <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+            </PropertyGroup>
+            <ItemGroup><ProjectReference Include="../src/R3Cli/R3Cli.csproj" /></ItemGroup>
+          </Project>""")
+          (d/"Program.cs").write_text('''using R3Cli;
+          using (Output.Use(StandardChannel.Stderr, OutputConfiguration.FromEnvironment()))
+          {
+              new Title("R3CLI").Show();
+              var task = new ActivityDisplay("Starting").Show();
+              Thread.Sleep(260);
+              task.Update(new ActivityDisplay("Complete", state: TaskState.Succeeded));
+              task.Close();
+              new Success("Ready café 雪").Show();
+          }
+          Console.WriteLine("""{"ok":true}""");
+          ''', encoding="utf-8")
+      - name: Publish AOT consumer and collect warnings
+        id: publish
+        if: always()
+        shell: python {0}
+        run: |
+          import os, subprocess, re, pathlib, sys
+          p=subprocess.run(["dotnet","publish","AuditProbe","-r",os.environ["RID"],"-c","Release","-p:PublishAot=true","-p:TrimmerSingleWarn=false","-o","native"],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors="replace")
+          print(p.stdout)
+          pathlib.Path("warnings.txt").write_text("\n".join(l for l in p.stdout.splitlines() if re.search(r"warning IL\d+",l)),encoding="utf-8")
+          sys.exit(p.returncode)
+      - name: Native AOT redirected streams and terminal
+        if: always() && steps.publish.outcome == 'success'
+        shell: python {0}
+        run: |
+          import subprocess as sp, sys, os, re, json, pathlib, time
+          exe=str(pathlib.Path("native","AuditProbe"+(".exe" if os.name=="nt" else "")).resolve())
+          env=dict(os.environ,TERM="xterm-256color",COLORTERM="truecolor")
+          for k in ("CI","NO_COLOR","R3CLI_CONFIG","GITHUB_ACTIONS","FORCE_COLOR"): env.pop(k,None)
+          config=pathlib.Path("audit settings.toml").resolve()
+          config.write_text('[output]\ncolour = "never"\ncharacters = "ascii"\nmotion = "never"\n')
+          for overrides in ({},{"R3CLI_CONFIG":str(config)},{"NO_COLOR":"1"}):
+              p=sp.run([exe],env=env|overrides,stdin=sp.DEVNULL,capture_output=True,timeout=20)
+              print(overrides, p.returncode,repr(p.stderr))
+              assert p.returncode==0 and json.loads(p.stdout)=={"ok":True}
+              assert b"\x1b" not in p.stderr and "Ready café 雪" in p.stderr.decode()
+          if os.name=="nt":
+              sp.check_call([sys.executable,"-m","pip","install","pywinpty"])
+          for width in (40,100):
+              if os.name=="nt":
+                  from winpty import PTY, Backend
+                  c=PTY(width,24,backend=Backend.ConPTY)
+                  block="\0".join(f"{k}={v}" for k,v in env.items())+"\0"
+                  assert c.spawn(exe,cmdline=" ",env=block)
+                  raw=""
+                  try:
+                      while True:
+                          part=c.read()
+                          if part: raw+=part
+                          elif not c.isalive(): break
+                          else: time.sleep(.01)
+                      assert c.get_exitstatus()==0
+                  finally: c.cancel_io()
+              else:
+                  import pty,fcntl,termios,struct,errno
+                  master,slave=pty.openpty()
+                  fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack("HHHH",24,width,0,0))
+                  p=sp.run([exe],env=env,stdin=sp.DEVNULL,stderr=slave,stdout=sp.PIPE,timeout=15)
+                  os.close(slave)
+                  assert p.returncode==0 and json.loads(p.stdout)=={"ok":True}
+                  data=b""
+                  while True:
+                      try: chunk=os.read(master,65536)
+                      except OSError as e:
+                          if e.errno==errno.EIO: break
+                          raise
+                      if not chunk: break
+                      data+=chunk
+                  os.close(master)
+                  raw=data.decode()
+              print(width,repr(raw))
+              clean=re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]","",raw)
+              assert "Ready" in clean and "Complete" in clean
+              print("ANSI",bool(re.search(r"\x1b\[[0-9;]*m",raw)),"cursor controls",bool(re.search(r"\x1b\[[0-9;]*[AHFKG]",raw)))
+      - name: All C# session contracts under Native AOT
+        if: always()
+        shell: python {0}
+        run: |
+          import subprocess as sp, os, pathlib
+          sp.check_call(["dotnet","publish","tests/R3Cli.SessionContract","-r",os.environ["RID"],"-c","Release","-p:PublishAot=true","-o","contracts"])
+          sp.check_call([str(pathlib.Path("contracts","R3Cli.SessionContract"+(".exe" if os.name=="nt" else "")).resolve())],timeout=45)
+      - name: Require warning-free AOT consumer
+        if: always() && steps.publish.outcome == 'success'
+        shell: python {0}
+        run: |
+          from pathlib import Path
+          warnings=Path("warnings.txt").read_text(encoding="utf-8")
+          if warnings: raise SystemExit(warnings)
