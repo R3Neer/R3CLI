@@ -95,6 +95,9 @@ def unix(config):
     plain = {"NO_COLOR": "1"}
     raw, _ = terminal("tree", 5, options=plain)
     assert "└ 1️⃣" in raw, raw
+    raw, lines = terminal("middle", options=plain)
+    assert raw.count("Fixed A") == 2, raw
+    assert lines == ["Header", "Final", "Done", "Last"], lines
     raw, lines = terminal("traffic", options=plain)
     assert raw.count("Fixed 1\r") == 1, "Static rows were unnecessarily redrawn"
     assert lines == [f"Fixed {i}" for i in range(1, 11)] + ["Status 100"], lines

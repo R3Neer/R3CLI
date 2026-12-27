@@ -103,7 +103,7 @@ internal sealed partial class OutputSession
                 var snapshot = Placements.SnapshotRegion(_regionRoots, pass.Project);
                 if (pass.Changed)
                 {
-                    var prepared = _renderer.Prepare(snapshot, isUpdate: false);
+                    var prepared = _renderer.PrepareFrame(snapshot, _repaint.PreviewCapacity);
                     if (!_repaint.TryReplace(prepared, _renderer.Write))
                         return;
                 }

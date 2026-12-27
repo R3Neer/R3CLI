@@ -68,14 +68,25 @@ internal sealed partial class PresentationRenderer(
     }
 
     /// <summary>Composes and validates a complete response before the session commits it or writes any rows.</summary>
-    internal PreparedOutput Prepare(ComponentDescription[] components, bool isUpdate)
+    internal PreparedOutput Prepare(ComponentDescription[] components, bool isUpdate) =>
+        Prepare(components, isUpdate, previewCapacity: null);
+
+    /// <summary>Recompose an already validated animation, keeping one row of overflow to detect clipping.</summary>
+    internal PreparedOutput PrepareFrame(ComponentDescription[] components, int? previewCapacity) =>
+        Prepare(components, isUpdate: false, previewCapacity);
+
+    private PreparedOutput Prepare(ComponentDescription[] components, bool isUpdate, int? previewCapacity)
     {
         int width = Math.Max(0, readWidth() ?? StaticLineLayout.ReferenceWidth);
         if (components.Length == 0 || width == 0)
             return new PreparedOutput([], width);
 
-        // Materialize the complete composition before the session commits or the writer emits a row.
-        var lines = ComposeRows(components.Select(Description.AsRecord), width).ToArray();
+        // Only timer ticks may skip unchanged offscreen content. Placement changes and
+        // final responses must validate every row before the session writes anything.
+        var rows = ComposeRows(components.Select(Description.AsRecord), width);
+        if (previewCapacity is { } limit)
+            rows = rows.Take(limit + 1);
+        var lines = rows.ToArray();
         if (lines.Length > 0 && UsesStyles
             && configuration.Background == "theme" && configuration.ThemeBackground is { } theme)
             lines = PaintRegion(lines, ParseRgb(theme));

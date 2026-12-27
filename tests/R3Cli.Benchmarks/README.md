@@ -36,3 +36,21 @@ Session samples follow one warm-up. For layout, omit trial 0 from the five measu
 - Layout reuses measured widths and handles printable ASCII in runs while preserving grapheme boundaries at style transitions. A global text cache would retain arbitrary user strings across sessions.
 - Theme candidates store catalogue-derived luminance and colour coordinates. Configuration files still reload on demand.
 - The terminal probe's traffic case updates the last view 100 times below ten fixed rows. On a 40 × 24 PTY with NO_COLOR, rewriting all rows consumed 20,077 bytes, skipping an unchanged prefix consumed 2,907 and explicit CRLF for raw terminal modes raised this to 3,121. The regression test checks the final screen and that the first heading was emitted once. A general cell diff would have to account for wide graphemes, backgrounds and style resets. The prefix comparison avoids that state.
+
+## Timed previews
+
+Run the following on Linux with the release apphost. For the comparison copy the benchmark harness into a checkout of `7974945`, before the frame optimization.
+
+```sh
+dotnet build tests/R3Cli.Benchmarks -c Release
+python tests/R3Cli.Benchmarks/animation.py tests/R3Cli.Benchmarks/bin/Release/net11.0/R3Cli.Benchmarks
+```
+
+The consumer shows a two-frame activity above fixed text in an 80 × 24 PTY with no colour. Each sample starts a new process. The measurement window starts when the first fixed text arrives and ends roughly 750 ms later, before closing the view. CPU seconds come from the child's Linux process counters and include JIT compilation. Samples include scheduling noise and other builds.
+
+| Fixed rows | Median frames before / after | Median VT bytes before / after | Median CPU seconds before / after |
+|---|---:|---:|---:|
+| 24 | 24 / 24 | 24,504 / 720 | 0.18 / 0.27 |
+| 5,000 | 6 / 24 | 6,126 / 720 | 0.71 / 0.24 |
+
+The smaller case used more CPU in this run. The improvement there is in bytes per updated frame, from 1,021 to 30. A fixed-height region can keep unchanged trailing rows. Once a full placement has validated every component, timer ticks need only lay out the visible rows plus one overflow row. The committed view and the full final response remain intact. Timed projection still visits all components. A persistent layout cache would introduce invalidation and retention costs for ordinary small workloads.

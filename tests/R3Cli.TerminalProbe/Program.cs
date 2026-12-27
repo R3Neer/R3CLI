@@ -92,6 +92,18 @@ using (Output.Use(channel, configuration))
             erased.Remove();
             Output.Show("Replacement");
             break;
+        case "middle":
+            var banner = Output.Show("Header");
+            var phase = Output.Show("Progress row");
+            var footer = Output.Show("Fixed A", "Fixed B");
+            phase.Update("Done");
+            phase.Update("Very long entry", "Done");
+            phase.Update("Final", "Done");
+            footer.Update("Last");
+            banner.Close();
+            phase.Close();
+            footer.Close();
+            break;
         case "traffic":
             var header = Output.Show(Enumerable.Range(1, 10).Select(i => (IComponent)new Text($"Fixed {i}")));
             var current = Output.Show("Status 0");
