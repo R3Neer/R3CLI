@@ -44,13 +44,15 @@ static void CheckRegions()
     var large = new PreparedOutput([[], [], []], 40);
 
     Check(!first.WriteAndOwn(large, Write), "A static oversized response must be emitted intact.");
-    Check(first.WriteAndOwn(large, Write, true) && first.IsClipped, "Expected clipped preview.");
+    Check(first.WriteAndOwn(large, Write, true) && first.HasPreview, "Expected clipped preview.");
     Check(first.TryWriteFinal(large, Write) && !first.IsOwned, "Final output must release ownership.");
     Check(first.WriteAndOwn(small, Write), "Expected new region.");
     Check(second.WriteAndOwn(small, Write) && !first.TryReplace(small, Write), "Lost region was reused.");
     first.Relinquish();
     Check(second.IsOwned, "Stale owner released a newer region.");
-    first.WriteStable(() => { });
+    first.WriteStable(new PreparedOutput([], 40), Write);
+    Check(!first.WriteAndOwn(new PreparedOutput([], 40), Write) && second.IsOwned, "A no-op revoked the current writer.");
+    first.WriteStable(small, _ => { });
     Check(!second.IsOwned, "A stable write must invalidate a shared region.");
     Check(first.WriteAndOwn(small, Write), "Expected new region after stable output.");
     try

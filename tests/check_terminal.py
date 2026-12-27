@@ -52,14 +52,14 @@ def terminal(case, width=40, height=24, *, stdout=False, options=None):
                               stdout=slave if stdout or case == "shared" else subprocess.PIPE,
                               stderr=subprocess.PIPE if stdout else slave) as child:
             try:
-                if case in {"resize", "motion", "bindings", "clipped"}:
+                if case in {"resize", "motion", "bindings"} or case.startswith("clipped"):
                     marker = {"resize": b"Original", "motion": b"Y Working",
-                              "bindings": b"after", "clipped": b"Line 3"}[case]
+                              "bindings": b"after", "clipped-timed": b"Y Working"}.get(case, b"Line 3")
                     receive(lambda: marker in data)
                     assert marker in data, data
-                    if case == "resize":
+                    if case in {"resize", "clipped-resize"}:
                         resize(width + 10)
-                    if case == "clipped":
+                    if case.startswith("clipped"):
                         assert b"Line 12" not in data, data
                     child.stdin.write(b"\n")
                     child.stdin.flush()
@@ -80,7 +80,7 @@ def terminal(case, width=40, height=24, *, stdout=False, options=None):
     sentinel = "Outside"[:width]
     stream.feed(sentinel + "\r\n" + raw)
     lines = [line.strip() for line in screen.display if line.strip()]
-    if case != "clipped":
+    if not case.startswith("clipped"):
         assert lines[0] == sentinel, (case, raw, lines)
     print(case, width, len(data), lines)
     return raw, lines[1:]
@@ -108,8 +108,17 @@ def unix(config):
     assert "X Working" in raw and len(lines) == 1 and "Working" in lines[0], raw
     raw, lines = terminal("stages", options=plain)
     assert "100%" in str(lines) and "25%" not in str(lines), raw
-    raw, _ = terminal("clipped", height=5, options=plain)
-    assert raw.count("Line 12") == 1, raw
+    assert terminal("empty", options=plain)[1] == ["Visible"]
+    for case in ("clipped", "clipped-resize", "clipped-borrowed", "clipped-timed"):
+        raw, _ = terminal(case, height=5, options=plain)
+        assert raw.count("Line 12") == 1, raw
+        if case in {"clipped-borrowed", "clipped-resize"}:
+            last = raw[raw.rindex("Line 1\r"):]
+            assert list(filter(None, last.splitlines())) == [f"Line {i}" for i in range(1, 13)], raw
+            if case == "clipped-borrowed":
+                assert "\x1b" not in raw.split("Intervening output")[1], raw
+        if case == "clipped-timed":
+            assert raw.count("X Working") == 1, raw
     for options in ({"CI": "true"}, {"TERM": "dumb"}, {"R3CLI_CONFIG": config}):
         raw, lines = terminal("activity", options=options | plain)
         assert "\x1b" not in raw and len(lines) == 3, raw

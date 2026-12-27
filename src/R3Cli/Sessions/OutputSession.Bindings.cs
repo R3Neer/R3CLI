@@ -36,16 +36,19 @@ internal sealed partial class OutputSession
                         ContinueAnimation(pass);
                         return;
                     }
+                    if (_repaint.HasPreview)
+                    {
+                        AppendRegion(region);
+                        change.Commit();
+                        return;
+                    }
                 }
 
                 var stable = _renderer.Prepare(change.StableSnapshot(), isUpdate: true);
                 if (_repaint is null)
                     _renderer.Write(stable);
                 else
-                {
-                    ForgetRegion();
-                    _repaint.WriteStable(() => _renderer.Write(stable));
-                }
+                    WriteStable(stable);
                 change.Commit();
             }
             finally

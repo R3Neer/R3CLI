@@ -43,10 +43,30 @@ using (Output.Use(channel, configuration))
             Console.ReadLine();
             bound.Close();
             break;
+        case "empty":
+            var pending = Output.Show("Hidden");
+            using (Output.Use(StandardChannel.Stderr, configuration))
+                Output.Show(Array.Empty<IComponent>());
+            pending.Update("Visible");
+            break;
+        case "clipped-timed":
+            var rotating = new Spinner([new Symbol("X"), new Symbol("Y")], new TimedFrames(500));
+            var busy = Output.Show([new ActivityDisplay("Working", spinner: rotating),
+                .. Enumerable.Range(1, 12).Select(i => new Text($"Line {i}"))]);
+            Console.ReadLine();
+            busy.Close();
+            break;
+        case "clipped-resize":
+        case "clipped-borrowed":
         case "clipped":
             var growing = Output.Show("Preview");
             growing.Update(Enumerable.Range(1, 12).Select(i => new Text($"Line {i}")).Cast<IComponent>());
             Console.ReadLine();
+            if (args[0] == "clipped-borrowed")
+            {
+                using var borrowed = Output.Use(Console.Error);
+                Output.Show("Intervening output");
+            }
             growing.Close();
             break;
         case "resize":

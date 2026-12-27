@@ -8,18 +8,24 @@ internal sealed class TerminalRepaint(Func<TerminalRegion?> open)
     private static ITimer? _wakeup;
     private static long _generation;
     private TerminalRegion? _region;
-    private bool _clipped;
+    // A preview still needs a complete response if another writer takes the cursor.
+    // Only the originating session clears the preview when it finishes its output.
+    internal int? PreviewCapacity { get; private set; }
+    internal bool HasPreview => PreviewCapacity.HasValue;
 
     /// <summary>Starts a new editable region or emits the full response once as stable output.</summary>
     internal bool WriteAndOwn(PreparedOutput prepared, Action<PreparedOutput> emit, bool clipToViewport = false)
     {
         lock (Gate)
         {
+            if (prepared.Rows.Length == 0)
+                return false;
             LoseOwnership();
+            PreviewCapacity = null;
             var region = open();
             if (region is null || !TryWrite(region, prepared, emit, clipToViewport, final: false))
                 emit(prepared);
-            return _current == this;
+            return _current == this || HasPreview;
         }
     }
 
@@ -56,22 +62,24 @@ internal sealed class TerminalRepaint(Func<TerminalRegion?> open)
         if (!region.TryWrite(visible, emit, final))
             return false;
 
+        PreviewCapacity = clipped ? capacity : null;
         if (!final && region.CanRewrite)
         {
             _current = this;
             _region = region;
-            _clipped = clipped;
         }
         return true;
     }
 
     /// <summary>Releases any reserved repaint region and writes the stable response under the terminal lock.</summary>
-    internal void WriteStable(Action emit)
+    internal void WriteStable(PreparedOutput prepared, Action<PreparedOutput> emit)
     {
         lock (Gate)
         {
+            if (prepared.Rows.Length == 0)
+                return;
             LoseOwnership();
-            emit();
+            emit(prepared);
         }
     }
 
@@ -80,6 +88,7 @@ internal sealed class TerminalRepaint(Func<TerminalRegion?> open)
     {
         lock (Gate)
         {
+            PreviewCapacity = null;
             if (_current == this)
                 LoseOwnership();
         }
@@ -92,16 +101,6 @@ internal sealed class TerminalRepaint(Func<TerminalRegion?> open)
         {
             lock (Gate)
                 return _current == this;
-        }
-    }
-
-    /// <summary>Gets whether the owned region currently shows only a preview of its logical content.</summary>
-    internal bool IsClipped
-    {
-        get
-        {
-            lock (Gate)
-                return _current == this && _clipped;
         }
     }
 
