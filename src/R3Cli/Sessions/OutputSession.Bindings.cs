@@ -57,6 +57,9 @@ internal sealed partial class OutputSession
 
     private void ReconcileSubscriptions()
     {
+        if (_subscriptions.Count == 0 && !Placements.HasBindings)
+            return;
+
         var active = Placements.ActiveBindings().ToHashSet();
         foreach (var key in _subscriptions.Keys.Where(key => !active.Contains(key)).ToArray())
         {

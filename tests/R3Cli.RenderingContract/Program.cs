@@ -4,6 +4,7 @@ using R3Cli.Sessions;
 
 CheckRegions();
 CheckFrames();
+CheckBindingIndex();
 Console.WriteLine("Rendering contracts passed");
 
 static void CheckRegions()
@@ -35,6 +36,25 @@ static void CheckRegions()
         Check(!first.IsOwned, "Partial write retained ownership.");
     }
     Check(writes.SequenceEqual([3, 2, 3, 1, 1, 1]), "Unexpected extra or missing response.");
+}
+
+static void CheckBindingIndex()
+{
+    using var scope = Output.Use(TextWriter.Null);
+    var binding = Text.Bind(new State<string>("a"), value => value);
+    var child = new View(binding, binding);
+    var root = Output.Show(child, binding);
+    var session = scope.Session;
+    Check(session.ActiveBindings().Length == 2, "Deduplicate within a view, not across owners.");
+    child.Handle.Update("plain");
+    Check(session.ActiveBindings().Single().Owner == root, "Replacement retained a stale binding.");
+    child.Handle.Update(binding);
+    root.Update(child);
+    Check(session.ActiveBindings().Single().Owner == child.Handle, "Retained child lost its binding.");
+    root.Close();
+    Check(session.ActiveBindings().Length == 0, "Frozen ancestors must suppress nested bindings.");
+    root.Remove();
+    Check(session.ActiveBindings().Length == 0, "Removal left a dangling owner.");
 }
 
 static void CheckFrames()

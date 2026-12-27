@@ -5,18 +5,35 @@ namespace R3Cli.Sessions;
 
 internal sealed partial class MountedViews
 {
+    // Index committed owners only. Showing an unrelated static component must not
+    // rediscover bindings in every response ever written by this session.
+    private readonly Dictionary<MountedView, HashSet<IBoundComponent>> _bindings = [];
+
+    /// <summary>Whether any mounted view declares a binding, including frozen views.</summary>
+    internal bool HasBindings => _bindings.Count != 0;
+
+    private void IndexBindings(MountedView view)
+    {
+        HashSet<IBoundComponent>? unique = null;
+        foreach (var (binding, _) in DeclaredBindings(view.Items))
+            (unique ??= new(ReferenceEqualityComparer.Instance)).Add(binding);
+
+        if (unique is null)
+            _bindings.Remove(view);
+        else
+            _bindings[view] = unique;
+    }
+
     /// <summary>Enumerates subscriptions required by active views, excluding descendants of closed groups.</summary>
     internal IEnumerable<(ViewHandle Owner, IBoundComponent Binding)> ActiveBindings()
     {
-        foreach (var view in _mounted.Values)
+        foreach (var (view, bindings) in _bindings)
         {
             if (view.Handle.State != ViewState.Active || HasClosedAncestor(view))
                 continue;
 
-            var unique = new HashSet<IBoundComponent>(ReferenceEqualityComparer.Instance);
-            foreach (var (binding, _) in DeclaredBindings(view.Items))
-                if (unique.Add(binding))
-                    yield return (view.Handle, binding);
+            foreach (var binding in bindings)
+                yield return (view.Handle, binding);
         }
     }
 
@@ -90,7 +107,10 @@ internal sealed partial class MountedViews
         internal void Commit()
         {
             foreach (var (view, content) in items)
+            {
                 view.Items = content;
+                views.IndexBindings(view);
+            }
         }
     }
 
