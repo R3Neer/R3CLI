@@ -1,0 +1,90 @@
+using R3Cli;
+using R3Cli.Rendering;
+using R3Cli.Sessions;
+
+CheckRegions();
+CheckFrames();
+Console.WriteLine("Rendering contracts passed");
+
+static void CheckRegions()
+{
+    var writes = new List<int>();
+    void Write(PreparedOutput output) => writes.Add(output.Rows.Length);
+    var first = new TerminalRepaint(() => new ProbeRegion());
+    var second = new TerminalRepaint(() => new ProbeRegion());
+    var small = new PreparedOutput([[]], 40);
+    var large = new PreparedOutput([[], [], []], 40);
+
+    Check(!first.WriteAndOwn(large, Write), "A static oversized response must be emitted intact.");
+    Check(first.WriteAndOwn(large, Write, true) && first.IsClipped, "Expected clipped preview.");
+    Check(first.TryWriteFinal(large, Write) && !first.IsOwned, "Final output must release ownership.");
+    Check(first.WriteAndOwn(small, Write), "Expected new region.");
+    Check(second.WriteAndOwn(small, Write) && !first.TryReplace(small, Write), "Lost region was reused.");
+    first.Relinquish();
+    Check(second.IsOwned, "Stale owner released a newer region.");
+    first.WriteStable(() => { });
+    Check(!second.IsOwned, "A stable write must invalidate a shared region.");
+    Check(first.WriteAndOwn(small, Write), "Expected new region after stable output.");
+    try
+    {
+        first.TryReplace(small, _ => throw new IOException("test"));
+        throw new Exception("Write failure was swallowed.");
+    }
+    catch (IOException)
+    {
+        Check(!first.IsOwned, "Partial write retained ownership.");
+    }
+    Check(writes.SequenceEqual([3, 2, 3, 1, 1, 1]), "Unexpected extra or missing response.");
+}
+
+static void CheckFrames()
+{
+    var clock = new TestClock();
+    var timed = new TimedPresentation(clock);
+    var spinner = new Spinner([new Symbol("X"), new Symbol("Y")], new TimedFrames(100)).ToDescription();
+    var handle = new ViewHandle();
+    var start = timed.BeginPass();
+    start.Project(handle, spinner, true);
+    Check(!start.Changed && start.Delay == TimeSpan.FromMilliseconds(100), "Incorrect initial frame.");
+    start.Commit();
+    clock.Now = 105;
+    var change = timed.BeginPass();
+    change.Project(handle, spinner, true);
+    Check(change.Changed && change.Delay == TimeSpan.FromMilliseconds(95), "Frame clock drifted.");
+    var retry = timed.BeginPass();
+    retry.Project(handle, spinner, true);
+    Check(retry.Changed, "Uncommitted pass consumed an update.");
+    retry.Commit();
+    var frozen = timed.BeginPass();
+    frozen.Project(handle, spinner, false);
+    Check(!frozen.Changed && frozen.Delay is null, "Frozen handle scheduled a tick.");
+    timed.Reset();
+    change.Commit();
+    var restart = timed.BeginPass();
+    restart.Project(handle, spinner, true);
+    Check(!restart.Changed && restart.Delay == TimeSpan.FromMilliseconds(100), "Stale pass survived reset.");
+}
+
+static void Check(bool success, string message)
+{
+    if (!success)
+        throw new Exception(message);
+}
+
+sealed class TestClock : TimeProvider
+{
+    internal long Now { get; set; }
+    public override long TimestampFrequency => 1000;
+    public override long GetTimestamp() => Now;
+}
+
+sealed class ProbeRegion : TerminalRegion
+{
+    internal override int Capacity => 2;
+    internal override bool CanRewrite => true;
+    internal override bool TryWrite(PreparedOutput visible, Action<PreparedOutput> emit, bool final)
+    {
+        emit(visible);
+        return true;
+    }
+}

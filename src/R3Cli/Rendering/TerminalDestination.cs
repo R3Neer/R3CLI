@@ -27,13 +27,19 @@ internal static partial class TerminalDestination
                 : null;
         }
 
+        return ReadViewport(channel)?.Width;
+    }
+
+    /// <summary>Reads both dimensions from the actual Unix output descriptor, including stderr-only PTYs.</summary>
+    internal static (int Width, int Height)? ReadViewport(StandardChannel channel)
+    {
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
         {
             nint descriptor = UnixDescriptor(channel);
             try
             {
                 return NativeIsATty(descriptor) == 1 && NativeGetWindowSize(descriptor, out var size) == 0
-                    && size.Columns > 0 ? size.Columns : null;
+                    && size.Columns > 0 ? (size.Columns, size.Rows) : null;
             }
             catch (Exception error) when (IsUnavailableInterop(error))
             {

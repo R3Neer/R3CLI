@@ -31,7 +31,7 @@ Keep at most one pending automatic wake-up per editable physical region. Schedul
 
 A timer requests refresh. Session and terminal coordination recheck current content, lifecycle and ownership before writing. A pending refresh uses the latest committed view content when it runs. Closing a group freezes its last visible frame, including its animated descendants. Removing a group or disposing its session invalidates queued work for those placements. Refreshes can continue for other eligible groups.
 
-When safe repaint becomes unavailable, cancel the pending region wake-up and ignore any stale requests for that region. A temporal frame produces no append-only event. Subsequent meaningful consumer changes follow [[docs/presentation/output/capabilities|stable output]]. Explicit updates can still repaint an owned region when timed refresh is suppressed by CI. See [[docs/presentation/architecture/mounted-views|Mounted views and safe repaint]] for the ownership boundary.
+When safe repaint becomes unavailable, cancel the pending region wake-up and ignore any stale requests for that region. A temporal frame produces no append-only event. Subsequent meaningful consumer changes follow [[docs/presentation/output/capabilities|stable output]]. Windows can still verify and replace an owned region on an explicit update in CI. Unix sessions in CI default to stable output. An explicit `motion = "always"` requests animation where supported. See [[docs/presentation/architecture/mounted-views|Mounted views and safe repaint]] for the ownership boundary.
 
 ## Example
 

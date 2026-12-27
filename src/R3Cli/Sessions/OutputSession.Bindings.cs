@@ -28,7 +28,7 @@ internal sealed partial class OutputSession
 
                 if (_repaint is not null && change.Roots.All(_regionRoots.Contains))
                 {
-                    var pass = MotionEnabled ? _timed.BeginPass() : null;
+                    var pass = BeginAnimation();
                     var region = _renderer.Prepare(change.SnapshotRegion(_regionRoots, Projector(pass)), isUpdate: false);
                     if (_repaint.TryReplace(region, _renderer.Write))
                     {
