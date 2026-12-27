@@ -238,7 +238,7 @@ def check(root: Path) -> dict:
             if first_example.get("tokens") != {key:value.upper() for key,value in catalog["catppuccin-mocha"]["tokens"].items()}:
                 fail(config, "schema token example differs from the selected preset")
         pin = json.loads((root / "global.json").read_text(encoding="utf-8"))
-        if pin.get("sdk") != {"version":"11.0.100-rc.2.26504.105", "rollForward":"disable", "allowPrerelease":True}:
+        if pin.get("sdk") != {"version":"11.0.101", "rollForward":"disable", "allowPrerelease":False}:
             errors.append("global.json: unexpected SDK selection")
         if (docs / "questions/default-colours.md").exists():
             errors.append("resolved default-colours question remains active")
@@ -315,7 +315,7 @@ def check(root: Path) -> dict:
     if re.search(r"public\s+Table\(IEnumerable<Row>\s+rows", table_api):
         fail(docs / "presentation/components/table.md", "Table construction must put columns first")
     if (docs / "questions/dotnet-version.md").exists():
-        fail(docs / "questions/dotnet-version.md", "the C# 15 preview baseline is resolved")
+        fail(docs / "questions/dotnet-version.md", "the C# 15 baseline is resolved")
     for relative in ("presentation/components/view.md", "presentation/components/tree.md", "presentation/components/stages-display.md", "presentation/output/sessions-and-handles.md"):
         path = docs / relative
         if path.exists():
