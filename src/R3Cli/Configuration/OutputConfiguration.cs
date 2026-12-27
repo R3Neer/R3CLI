@@ -1,8 +1,8 @@
 using System.Collections.Immutable;
 using System.Text;
 using Tomlyn;
-using Tomlyn.Model;
 using R3Cli.Configuration;
+using ConfigurationTable = System.Collections.Generic.OrderedDictionary<string, object>;
 
 namespace R3Cli;
 
@@ -39,7 +39,7 @@ public sealed class OutputConfiguration
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string source = Path.GetFullPath(path);
         var reader = new ConfigurationReader(source);
-        TomlTable root = reader.Read();
+        ConfigurationTable root = reader.Read();
         reader.CheckKeys(root, "", "schema-version", "output", "presentation", "tokens");
         if (root.TryGetValue("schema-version", out var version) && version is not 1L)
             throw reader.Invalid("schema-version", "expected the supported integer version 1.");
@@ -180,15 +180,15 @@ public sealed class OutputConfiguration
 
     private sealed class ConfigurationReader(string path)
     {
-        private static readonly TomlTable Empty = new();
+        private static readonly ConfigurationTable Empty = new(StringComparer.Ordinal);
         private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
         /// <summary>Reads the configuration file as strict UTF-8 TOML and wraps parsing or file access errors.</summary>
-        internal TomlTable Read()
+        internal ConfigurationTable Read()
         {
             try
             {
-                return Toml.ToModel(File.ReadAllText(path, StrictUtf8), path);
+                return ConfigurationToml.Read(File.ReadAllText(path, StrictUtf8), path);
             }
             catch (Exception error) when (error is TomlException or IOException or UnauthorizedAccessException or DecoderFallbackException)
             {
@@ -197,7 +197,7 @@ public sealed class OutputConfiguration
         }
 
         /// <summary>Rejects settings outside the accepted keys for the named section.</summary>
-        internal void CheckKeys(TomlTable table, string prefix, params string[] allowed)
+        internal void CheckKeys(ConfigurationTable table, string prefix, params string[] allowed)
         {
             foreach (string key in table.Keys)
             {
@@ -207,15 +207,15 @@ public sealed class OutputConfiguration
         }
 
         /// <summary>Returns a named table or an empty table when the setting is absent.</summary>
-        internal TomlTable Table(TomlTable parent, string name, string prefix)
+        internal ConfigurationTable Table(ConfigurationTable parent, string name, string prefix)
         {
             if (!parent.TryGetValue(name, out var value))
                 return Empty;
-            return value as TomlTable ?? throw Invalid(Qualified(prefix, name), "expected a table.");
+            return value as ConfigurationTable ?? throw Invalid(Qualified(prefix, name), "expected a table.");
         }
 
         /// <summary>Reads one of the allowed values, using the fallback when the setting is absent.</summary>
-        internal string Choice(TomlTable table, string key, string prefix, string fallback, params string[] alternatives)
+        internal string Choice(ConfigurationTable table, string key, string prefix, string fallback, params string[] alternatives)
         {
             if (!table.TryGetValue(key, out var value))
                 return fallback;
@@ -225,7 +225,7 @@ public sealed class OutputConfiguration
         }
 
         /// <summary>Reads a Boolean setting or its default if absent.</summary>
-        internal bool Boolean(TomlTable table, string key, string prefix, bool fallback)
+        internal bool Boolean(ConfigurationTable table, string key, string prefix, bool fallback)
         {
             if (!table.TryGetValue(key, out var value))
                 return fallback;
@@ -233,7 +233,7 @@ public sealed class OutputConfiguration
         }
 
         /// <summary>Reads a nonnegative activity delay and converts false into a disabled threshold.</summary>
-        internal long? ActivityDelay(TomlTable output)
+        internal long? ActivityDelay(ConfigurationTable output)
         {
             if (!output.TryGetValue("auto-activity-after-ms", out var value))
                 return 500;
@@ -246,12 +246,12 @@ public sealed class OutputConfiguration
         }
 
         /// <summary>Reads a table alignment supported for the named semantic category.</summary>
-        internal string CellAlignment(TomlTable table, string key, string fallback) =>
+        internal string CellAlignment(ConfigurationTable table, string key, string fallback) =>
             fallback == "right" ? Choice(table, key, "presentation.table.alignment", fallback, "left", "center")
                 : Choice(table, key, "presentation.table.alignment", fallback, "center", "right");
 
         /// <summary>Validates token values and normalizes RGB colours for palette resolution.</summary>
-        internal ImmutableDictionary<string, string> Tokens(TomlTable table)
+        internal ImmutableDictionary<string, string> Tokens(ConfigurationTable table)
         {
             var tokens = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
             foreach (var (key, value) in table)

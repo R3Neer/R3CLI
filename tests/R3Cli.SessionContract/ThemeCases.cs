@@ -20,6 +20,30 @@ internal static partial class ContractCases
         Check(!HasRgb(light, 48, "239;241;245"), "Selected reference RGB is not a general background fill.");
     }
 
+    internal static void ThemeMatchesEachCatalogueReference()
+    {
+        (string Background, string TextRgb)[] profiles =
+        [
+            ("#1E1E2E", "205;214;244"),
+            ("#EFF1F5", "76;79;105"),
+            ("#282828", "235;219;178"),
+            ("#FBF1C7", "60;56;54"),
+            ("#002B36", "139;155;157"),
+            ("#FDF6E3", "88;108;115"),
+            ("#2E3440", "236;239;244"),
+            ("#ECEFF4", "46;52;64"),
+            ("#1A1B26", "192;202;245"),
+            ("#E1E2E7", "46;81;160")
+        ];
+
+        var configuration = LoadThemeConfig();
+        foreach (var (background, textRgb) in profiles)
+        {
+            var sample = RenderThemeSample(configuration.WithTerminalBackground(background));
+            Check(HasRgb(sample, 38, textRgb), $"Expected the matching preset for reference background {background}.");
+        }
+    }
+
     internal static void NeutralThemeForUnavailableOrUnsuitableBackground()
     {
         var defaults = LoadThemeConfig();
