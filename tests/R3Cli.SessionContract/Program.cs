@@ -29,7 +29,7 @@ using static ContractCases;
     ("Inline groups share the surrounding flow", InlineGroupsShareTheSurroundingFlow),
     ("Bound inline cells follow the view lifetime", BoundInlineCellsFollowTheirViewLifetime),
     ("Help configures and selects sections without changing the source", HelpConfigureAndSelectionPreservePageContracts),
-    ("Canonical API keeps composition open and hides transport", CanonicalSurfaceKeepsCompositionOpen),
+    ("External components compose, render and serialize", ExternalComponentsComposeAndRender),
     ("Structured primitive and tagged values round-trip exactly", StructuredPlainTaggedValuesRoundTripExactly),
     ("Schemas reject mistypes and require local resolution", StructuredSchemaRejectsMistypesAndRequiresLocalResolution),
     ("Structured variants select their declared case", StructuredVariantsSelectOnlyTheDeclaredCase),
