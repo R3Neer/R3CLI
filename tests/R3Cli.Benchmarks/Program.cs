@@ -3,6 +3,16 @@ using System.Runtime.InteropServices;
 using R3Cli;
 
 Console.WriteLine($"{RuntimeInformation.FrameworkDescription}, {RuntimeInformation.RuntimeIdentifier}");
+if (args is ["layout"])
+{
+    LayoutBenchmarks.Run();
+    return;
+}
+if (args is ["configuration"])
+{
+    ConfigurationBenchmarks.Run();
+    return;
+}
 Console.WriteLine("case,operations,sample,elapsed_ms,allocated_bytes");
 foreach (int count in new[] { 100, 500, 1000 })
 {

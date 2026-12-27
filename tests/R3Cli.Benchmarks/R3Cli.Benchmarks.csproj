@@ -6,6 +6,7 @@
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
   <ItemGroup>
+    <None Update="*.toml" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/R3Cli/R3Cli.csproj" />
   </ItemGroup>
 </Project>

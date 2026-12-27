@@ -1,0 +1,33 @@
+schema-version = 1
+
+[output]
+theme = "catppuccin-mocha"
+background = "terminal"
+colour = "auto"
+characters = "auto"
+motion = "auto"
+multiline-spacing = true
+auto-activity-after-ms = 500
+
+[presentation.text]
+alignment = "left"
+
+[presentation.table.alignment]
+headers = "center"
+number = "right"
+text = "left"
+boolean = "left"
+date-time = "left"
+duration = "left"
+other = "left"
+mixed = "left"
+
+[tokens]
+"text.foreground" = "#CDD6F4"
+"subtext.foreground" = "#A6ADC8"
+"title.foreground" = "#CBA6F7"
+"accent.foreground" = "#89B4FA"
+"success.symbol.foreground" = "#A6E3A1"
+"warning.symbol.foreground" = "#F9E2AF"
+"failure.symbol.foreground" = "#F38BA8"
+"literal-block.background" = "#313244"

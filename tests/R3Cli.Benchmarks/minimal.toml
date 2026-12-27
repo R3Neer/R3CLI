@@ -1,0 +1,4 @@
+[output]
+colour = "always"
+[tokens]
+"warning.symbol.foreground" = "#ab12cd"
